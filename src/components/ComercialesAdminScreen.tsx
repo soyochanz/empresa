@@ -1,3 +1,5 @@
+import {commercialLedger} from '../utils/commercialLedger';
+import CommercialPayments from './CommercialPayments';
 import './salesWorkspace.css';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
 import ManualCommissionForm from './ManualCommissionForm';
@@ -721,12 +723,11 @@ export default function ComercialesAdminScreen({
  );
  const indCommissionPercentage = currentComercial ? (currentComercial.commissionPercentage ?? getTieredCommission(Math.max(indWon.length, countUniqueInitialSales(indInitialTxs)))) : 10;
  const indExtraCommissions = currentComercial ? (currentComercial.extraCommissions || []).reduce((sum, extra) => sum + Number(extra.amount || 0), 0) : 0;
- const indBenefitsEarned = getSalesCommissionTotal(indInitialTxsPaid, indCommissionPercentage) + indExtraCommissions;
- const indBenefitsPendingOnClientPayment = getSalesCommissionTotal(indInitialTxs.filter(tx => tx.status === 'pending'), indCommissionPercentage);
- const indBenefitsPaidOut = currentComercial ? (currentComercial.payouts || [])
-  .filter(payout => payout.status === 'completed')
-  .reduce((sum, payout) => sum + Number(payout.amount || 0), 0) : 0;
- const indBenefitsReadyToPayout = Math.max(0, indBenefitsEarned - indBenefitsPaidOut);
+ const indLedger=currentComercial?commercialLedger(currentComercial,finTransactions,contacts).find(b=>b.currency==='EUR'):undefined;
+ const indBenefitsEarned = indLedger?.earned||0;
+ const indBenefitsPendingOnClientPayment = indLedger?.pending||0;
+ const indBenefitsPaidOut = indLedger?.paid||0;
+ const indBenefitsReadyToPayout = indLedger?.available||0;
  
  const indConversionRate = individualLeads.length > 0  ?
  Math.round((indWon.length / individualLeads.length) * 100) 
@@ -1358,192 +1359,7 @@ export default function ComercialesAdminScreen({
      )}
     </div>
 
-    <CommercialCommissionBreakdown transactions={indInitialTxs} commercial={currentComercial} percentage={indCommissionPercentage} contacts={contacts} />
-
-    {/* STRIPE PAYOUT CARD FOR ADMIN */}
-    <div className="bg-[#0b0c1e] border-2 border-indigo-500/20 rounded-2xl p-5 space-y-4 shadow-xl">
-     <div className="flex items-center gap-2 border-b border-white/5 pb-3">
-     <CreditCard className="w-4 h-4 text-indigo-400" />
-     <div>
-      <h4 className="text-xs font-bold text-white uppercase tracking-wider font-mono">Liquidación Stripe Direct</h4>
-      <p className="text-[9px] text-slate-400">Procesa pagos de comisiones pendientes</p>
-     </div>
-     </div>
-
-     {(() => {
-     const indPaidCommissions = indBenefitsPaidOut;
-     const indPendingCommission = indBenefitsReadyToPayout;
-
-     return (
-      <>
-      <div className="space-y-2.5">
-       <div className="flex justify-between items-center text-xs">
-       <span className="text-slate-400 font-sans">Comisiones por cobros y extras:</span>
-       <span className="font-mono text-slate-200 font-bold">{indBenefitsEarned.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}</span>
-       </div>
-       <div className="flex justify-between items-center text-xs">
-       <span className="text-slate-400 font-sans">Ya liquidadas:</span>
-       <span className="font-mono text-emerald-400 font-bold">{indPaidCommissions.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}</span>
-       </div>
-       <div className="flex justify-between items-center text-xs pt-2 border-t border-white/5">
-       <span className="text-white font-sans font-bold">A liquidar al comercial:</span>
-       <span className="font-mono text-amber-400 text-sm font-black">{indPendingCommission.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}</span>
-       </div>
-       <div className="flex justify-between items-center text-xs">
-       <span className="text-slate-400 font-sans">Comisión pendiente de cobro:</span>
-       <span className="font-mono text-blue-300 font-bold">{indBenefitsPendingOnClientPayment.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}</span>
-       </div>
-      </div>
-
-      <ManualCommissionForm key={currentComercial.id} commercial={currentComercial} disabled={stripePayoutLoading} onSave={onUpdateComercial} onBusyChange={setManualCommissionSaving} />
-
-      {/* DESTINATION BANK ACC INFO */}
-      <div className="bg-slate-950/50 p-3.5 rounded-xl border border-white/5 space-y-2 text-left">
-       <div className="flex justify-between items-center">
-       <span className="text-[8px] font-mono text-slate-500 uppercase tracking-widest block font-bold">Cuenta de Destino</span>
-       </div>
-       {currentComercial.iban ? (
-       <div className="space-y-1">
-        <div className="flex items-center gap-1.5 text-xs text-white font-bold font-sans">
-        <span className="text-[11px] bg-indigo-500/10 text-indigo-400 px-1.5 py-0.5 rounded border border-indigo-500/15">
-         {currentComercial.bankName}
-        </span>
-        </div>
-        <p className="text-[11px] font-mono text-slate-300 font-semibold tracking-wider">
-        {currentComercial.iban}
-        </p>
-        {currentComercial.bic && (
-        <p className="text-[9px] font-mono text-slate-500">
-         BIC/SWIFT: {currentComercial.bic}
-        </p>
-        )}
-        {currentComercial.stripeConnectAccountId && (
-        <p className="text-[9px] font-mono text-emerald-400">
-         Stripe Connect: {currentComercial.stripeConnectAccountId}
-        </p>
-        )}
-       </div>
-       ) : (
-       <div className="text-[10px] text-amber-400 bg-amber-500/5 p-2 rounded-lg border border-amber-500/10 leading-normal font-sans">
-        ⚠ El comercial no ha configurado sus datos bancarios todavía. Solicítale que los rellene para poder liquidar.
-       </div>
-       )}
-      </div>
-
-      {(!currentComercial.stripeConnectAccountId || !currentComercial.stripePayoutsEnabled) && (
-       <button
-       type="button"
-       onClick={() => handleConnectComercialStripe(currentComercial)}
-       disabled={stripeConnectLoading}
-       className="w-full py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-md font-sans bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-300 border border-emerald-500/25 cursor-pointer"
-       >
-       {stripeConnectLoading ? (
-        <RefreshCw className="w-4 h-4 animate-spin" />
-       ) : (
-        <CreditCard className="w-4 h-4" />
-       )}
-       <span>{currentComercial.stripeConnectAccountId ? 'Continuar onboarding Stripe' : 'Conectar comercial con Stripe'}</span>
-       </button>
-      )}
-
-      <div className="grid grid-cols-3 gap-2">
-       {(['stripe', 'transfer', 'cash'] as const).map(method => (
-       <button key={method} type="button" onClick={() => setPayoutMethod(method)} className={`py-2 rounded-xl border text-[10px] font-black uppercase ${payoutMethod === method ? 'bg-indigo-500/20 border-indigo-400 text-indigo-300' : 'bg-white/5 border-white/10 text-slate-400'}`}>
-        {method === 'transfer' ? 'Transferencia' : method}
-       </button>
-       ))}
-      </div>
-
-      {/* LIQUIDATE BUTTON */}
-      <button
-       onClick={() => {
-       if (indPendingCommission <= 0) {
-        triggerAlert('Operación no permitida', 'No hay comisiones pendientes de liquidar para este comercial.');
-        return;
-       }
-       if (false && !currentComercial.iban) {
-        triggerAlert('Datos incompletos', 'No se puede procesar el pago porque el comercial no ha registrado sus datos bancarios todavía.');
-        return;
-       }
-       if (payoutMethod === 'transfer' && !currentComercial.iban) {
-        triggerAlert('Faltan datos bancarios', 'El comercial debe guardar su IBAN antes de liquidar por transferencia.');
-        return;
-       }
-       if (payoutMethod === 'stripe' && (!currentComercial.stripeConnectAccountId || !currentComercial.stripePayoutsEnabled)) {
-        triggerAlert('Stripe Connect pendiente', 'No se puede liquidar con Stripe hasta conectar y activar la cuenta Stripe Connect del comercial.');
-        return;
-       }
-       const methodLabel = payoutMethod === 'stripe' ? 'Stripe Direct' : payoutMethod === 'cash' ? 'cash' : 'transferencia bancaria';
-       triggerConfirm(
-        'Confirmar Liquidación',
-        `¿Confirmas que deseas liquidar ${indPendingCommission.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })} a ${currentComercial.name} mediante ${methodLabel}?`,
-        () => {
-        if (payoutMethod === 'stripe') handleLiquidateComercialStripe(currentComercial, indPendingCommission);
-        else handleManualLiquidation(currentComercial, indPendingCommission, payoutMethod);
-
-        }
-       );
-       }}
-       disabled={stripePayoutLoading || manualCommissionSaving || indPendingCommission <= 0}
-       className={`w-full py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-md font-sans ${
-       stripePayoutLoading || indPendingCommission <= 0 ?
-        'bg-slate-900 text-slate-600 border border-white/5 cursor-not-allowed shadow-none'
-        : 'bg-[#635bff] hover:bg-[#5b52eb] text-white cursor-pointer active:scale-95 shadow-[#635bff]/25'
-       }`}
-      >
-       {stripePayoutLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Coins className="w-4 h-4" />}
-       <span>{stripePayoutLoading ? 'Procesando...' : `Liquidar ${indPendingCommission.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })} ? ${payoutMethod}`}</span>
-      </button>
-      </>
-     );
-     })()}
-    </div>
-
-    {/* HISTORIAL DE LIQUIDACIONES DE ESTE COMERCIAL */}
-    <div className="bg-[#020205]/40 border border-white/5 rounded-2xl p-5 space-y-4">
-     <div className="flex items-center justify-between">
-     <div className="flex items-center gap-2">
-      <History className="w-4 h-4 text-amber-400" />
-      <h4 className="text-xs font-bold text-white uppercase tracking-wider font-mono">Historial del Comercial</h4>
-     </div>
-     <span className="text-[9px] font-mono bg-white/5 text-slate-400 px-2 py-0.5 rounded font-bold">
-      {(currentComercial.payouts || []).length} transferencias
-     </span>
-     </div>
-
-     {(!currentComercial.payouts || currentComercial.payouts.length === 0) ? (
-     <p className="text-[10px] text-slate-500 italic font-sans py-2">
-      No hay registros de liquidaciones previas para este comercial.
-     </p>
-     ) : (
-     <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-      {[...currentComercial.payouts].sort((a,b) => b.date.localeCompare(a.date)).map((p) => {
-        const method = p.paymentMethod || (p.stripeTransferId?.startsWith('tr_') ? 'stripe' : 'transfer');
-      const methodLabel = method === 'stripe' ? `Stripe ${p.stripeTransferId || ''}` : method === 'cash' ? 'Cash' : 'Transferencia';
-      return (
-      <div key={p.id} className="bg-[#040409] p-3 rounded-xl border border-white/5 flex flex-col gap-1.5 text-left">
-       <div className="flex justify-between items-center font-sans">
-       <span className="text-[10px] font-mono text-slate-400">
-        {new Date(p.date).toLocaleString('es-ES')}
-       </span>
-       <span className="text-[11px] font-mono font-black text-emerald-400">
-        {p.amount.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}
-       </span>
-       </div>
-       <div className="flex justify-between items-end text-[9px] font-mono">
-       <div className="text-slate-500 font-sans">
-        <span className="text-slate-400 font-semibold">{method === 'cash' ? 'Cash' : p.bankName}</span> • {p.bankAccount}
-       </div>
-       <span className="bg-emerald-500/10 text-emerald-400 px-1.5 py-0.5 rounded font-bold text-[8px] uppercase">
-        ✓ {methodLabel}
-       </span>
-       </div>
-      </div>
-      )})}
-     </div>
-     )}
-    </div>
-
+    <CommercialPayments accounts={[currentComercial]} transactions={finTransactions} contacts={contacts} onSaved={()=>window.dispatchEvent(new Event('althera:forecast-changed'))}/>
     </div>
 
     {/* CRM Funnel, Temperatures, Cold calling and CRM leads lists */}

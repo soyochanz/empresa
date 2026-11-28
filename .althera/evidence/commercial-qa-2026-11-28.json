@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0.0",
+  "project_id": "prj_altherasolutions",
+  "date": "2026-11-28",
+  "scope": "Commercial assignment, commission ledger, manual liquidation and referred clients",
+  "checks": {
+    "typescript": "passed",
+    "production_build": "passed",
+    "finance_regressions": "passed",
+    "commission_metadata_roundtrip": "passed",
+    "live_reconciliation_private_snapshot": "passed",
+    "finance_row_identity_amount_date_status_preserved": true,
+    "visual_desktop_component_preview": "passed",
+    "visual_mobile_component_preview": "passed at 390x844; no horizontal overflow",
+    "modal_escape_and_focus": "passed",
+    "referral_form_local_save": "passed"
+  },
+  "limitations": [
+    "Visual preview used synthetic data; full authenticated application integration was not exercised.",
+    "No money transfer or real withdrawal was executed.",
+    "Production frontend/backend not deployed in this task.",
+    "One historic customer receipt remains failed; its commission is explicitly recognized from administrator confirmation without altering the receipt.",
+    "Non-EUR cashouts remain outside the general EUR finance ledger."
+  ],
+  "rollback": "Private before/after exports and SQL rollback retained outside repository; revert scoped code changes.",
+  "release_status": "ready_for_review_not_published"
+}

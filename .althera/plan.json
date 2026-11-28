@@ -1,0 +1,46 @@
+{
+  "client_id": "cli_altherasolutions",
+  "project_id": "prj_altherasolutions",
+  "authorized_actions": [
+    "read",
+    "local",
+    "database"
+  ],
+  "budget": {
+    "currency": "USD",
+    "limit_minor": 0
+  },
+  "tasks": [
+    {
+      "id": "commercial-workspace",
+      "title": "Comisiones, asignaci\u00f3n y clientes derivados; preservar historial y separar monedas",
+      "skill": "althera-premium-design",
+      "depends_on": [],
+      "files": [
+        "src/components/CommercialPayments.tsx",
+        "src/components/ClientCommercialSettings.tsx",
+        "src/utils/commercialLedger.ts"
+      ],
+      "action": "local",
+      "estimated_cost_minor": 0,
+      "currency": "USD",
+      "scope_status": "included",
+      "explicit_task_authorized": true
+    },
+    {
+      "id": "qa",
+      "skill": "althera-quality-assurance",
+      "depends_on": [
+        "commercial-workspace"
+      ],
+      "files": [
+        "scripts/test-commercial-ledger.ts"
+      ],
+      "action": "local",
+      "estimated_cost_minor": 0,
+      "currency": "USD",
+      "scope_status": "included",
+      "explicit_task_authorized": true
+    }
+  ]
+}

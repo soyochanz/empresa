@@ -771,6 +771,17 @@ async function markStripeInvoiceAsPaid(invoice: Stripe.Invoice): Promise<{ updat
     recurringDescription = writeTag(recurringDescription, "RECUR_SOURCE", sourceTx.id);
     recurringDescription = writeTag(recurringDescription, "RECUR_DATE", getStripePaidDate(invoice));
     recurringDescription = writeTag(recurringDescription, "ISINITIAL", "false");
+    const attributionClientId = readTag(recurringDescription, "CLIENT");
+    if (attributionClientId && readTag(recurringDescription, "COMMISSION_ASSIGNED") !== "false") {
+      const {data: attributionClient, error: attributionError} = await supabaseAdmin.from("contacts").select("hostingCredentials").eq("id", attributionClientId).maybeSingle();
+      if(attributionError) throw attributionError;
+      const assignedId = String(attributionClient?.hostingCredentials || "").split("---METADATA---")[1]?.match(/(?:^|\n)commissionCommercialId: ([^\n]+)/)?.[1]?.trim();
+      if(assignedId && (!readTag(recurringDescription,"COMID") || readTag(recurringDescription,"COMID")===assignedId)){
+        recurringDescription=writeTag(recurringDescription,"COMID",assignedId);
+        recurringDescription=writeTag(recurringDescription,"COMMISSION_ASSIGNED","true");
+      }
+    }
+
 
     if (existingInvoiceRow?.status === "failed") {
       const { error: recoveryError } = await supabaseAdmin

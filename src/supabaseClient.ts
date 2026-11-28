@@ -1,3 +1,4 @@
+import {assignClientCommercial,prepareCommercialWithdrawal} from './utils/commercialLedger';
 import { assertInvoiceTotals } from './utils/invoiceTotals';
 import { saveContractPricing, decodeContractPricing } from './utils/contractPricing';
 import { buildCommercialCashout } from './utils/commercialCashout';
@@ -967,6 +968,9 @@ const dbImplementation = {
  let closingNotes: string | undefined = undefined;
  let closingSocials: string | undefined = undefined;
  let googleMapsUrl: string | undefined = undefined;
+ let commissionCommercialId:string|undefined;
+ let isReferred=false;
+ let referralAgreements:ClientContact['referralAgreements'];
  let needsWebsite = false;
  let websiteReady = false;
  let webReadyNotifiedAt: string | undefined = undefined;
@@ -1006,6 +1010,9 @@ const dbImplementation = {
   if (colonIndex > -1) {
    const key = line.substring(0, colonIndex).trim();
    const val = line.substring(colonIndex + 1).trim();
+   if (key === 'commissionCommercialId') commissionCommercialId=val||undefined;
+   if (key === 'isReferred') isReferred=val==='true';
+   if (key === 'referralAgreements') {try{referralAgreements=JSON.parse(decodeURIComponent(val));}catch{}}
    if (key === 'color') color = val || undefined;
    if (key === 'assignedUserId') assignedUserId = val || undefined;
    if (key === 'assignedUserEmail') assignedUserEmail = val || undefined;
@@ -1115,6 +1122,7 @@ const dbImplementation = {
  
  return {
   ...contact,
+  commissionCommercialId, isReferred, referralAgreements,
   businessCity,
   countryCode,
   color,
@@ -1176,6 +1184,7 @@ const dbImplementation = {
  if (!contact) return contact;
  let metadataStr = '';
  if (
+  contact.commissionCommercialId || contact.isReferred || contact.referralAgreements?.length ||
   contact.color || 
   contact.assignedUserId || 
   contact.assignedUserEmail || 
@@ -1230,6 +1239,11 @@ const dbImplementation = {
   contact.callsLog
  ) {
   metadataStr = '\n\n---METADATA---';
+  if (contact.commissionCommercialId) metadataStr += `
+commissionCommercialId: ${contact.commissionCommercialId}`;
+  if (contact.isReferred) metadataStr += '\nisReferred: true';
+  if (contact.referralAgreements?.length) metadataStr += `
+referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreements))}`;
   if (contact.color) metadataStr += `\ncolor: ${contact.color}`;
   if (contact.assignedUserId) metadataStr += `\nassignedUserId: ${contact.assignedUserId}`;
   if (contact.assignedUserEmail) metadataStr += `\nassignedUserEmail: ${contact.assignedUserEmail}`;
@@ -1511,6 +1525,8 @@ const dbImplementation = {
  invoiceId?: string;
  comercialId?: string;
  comercialEmail?: string;
+ commissionAssigned?:boolean;
+ currency?:'EUR'|'USD';
  commissionFixedAmount?: number;
  isInitialSale?: boolean;
  recurrenceSourceId?: string;
@@ -1519,6 +1535,8 @@ const dbImplementation = {
  recurrenceOccurrenceCount?: number;
  }): string {
  let res = description || '';
+ if(metadata.commissionAssigned!==undefined)res+=` [COMMISSION_ASSIGNED:${metadata.commissionAssigned}]`;
+ if(metadata.currency)res+=` [CURRENCY:${metadata.currency}]`;
  if (metadata.commissionFixedAmount !== undefined) res += ` [COMMISSION_FIXED:${metadata.commissionFixedAmount}]`;
  if (metadata.paymentMethod) {
   res += ` [PM:${metadata.paymentMethod}]`;
@@ -1598,6 +1616,8 @@ const dbImplementation = {
  invoiceId?: string;
  comercialId?: string;
  comercialEmail?: string;
+ commissionAssigned?:boolean;
+ currency?:'EUR'|'USD';
  commissionFixedAmount?: number;
  isInitialSale?: boolean;
  recurrenceSourceId?: string;
@@ -1749,8 +1769,10 @@ const dbImplementation = {
  cleanDesc = cleanDesc.replace(recurrenceCountRegex, '');
 
  return {
+  commissionAssigned: /\[COMMISSION_ASSIGNED:(true|false)\]/.test(rawDesc)?rawDesc.includes('[COMMISSION_ASSIGNED:true]'):undefined,
+  currency: rawDesc.includes('[CURRENCY:USD]')?'USD':undefined,
   commissionFixedAmount: Number.isFinite(Number(rawDesc.match(/\[COMMISSION_FIXED:([\d.]+)\]/)?.[1])) ? Number(rawDesc.match(/\[COMMISSION_FIXED:([\d.]+)\]/)?.[1]) : undefined,
-  description: cleanDesc.replace(/\s*\[COMMISSION_FIXED:[^\]]+\]/g, '').trim(),
+  description: cleanDesc.replace(/\s*\[(?:COMMISSION_ASSIGNED|CURRENCY):[^\]]+\]/g,'').replace(/\s*\[COMMISSION_FIXED:[^\]]+\]/g, '').trim(),
   paymentMethod,
   paymentAccount,
   excludedFromLedger,
@@ -1820,6 +1842,7 @@ const dbImplementation = {
   comercialId: decoded.comercialId,
   comercialEmail: decoded.comercialEmail,
   commissionFixedAmount: decoded.commissionFixedAmount,
+  commissionAssigned:decoded.commissionAssigned, currency:decoded.currency,
   isInitialSale: decoded.isInitialSale,
   recurrenceSourceId: decoded.recurrenceSourceId,
   recurrenceScheduledDate: decoded.recurrenceScheduledDate,
@@ -1902,6 +1925,10 @@ const dbImplementation = {
  },
 
  async insertFinanceTransaction(transaction: FinanceTransaction, userId?: string): Promise<void> {
+ if(transaction.clientId&&!transaction.comercialId&&!transaction.comercialEmail&&transaction.commissionAssigned!==false){
+  const client=(await this.getContacts()).find(c=>c.id===transaction.clientId);
+  transaction=assignClientCommercial(transaction,client);
+ }
  const { id, type, category, amount, date, description, isRecurring, recurrencePeriod, status } = transaction;
  const { paymentMethod, paymentAccount, excludedFromLedger, paidAt, firstAmount, nextAmount, clientId, stripePlanId, stripeCheckoutUrl, stripeCheckoutSessionId, stripeInvoiceId, stripeInstallmentIndex, stripeInstallmentCount, invoiceId, comercialId, comercialEmail, commissionFixedAmount, isInitialSale, recurrenceSourceId, recurrenceScheduledDate, recurrenceEndDate, recurrenceOccurrenceCount } = transaction;
 
@@ -1923,6 +1950,7 @@ const dbImplementation = {
   comercialId,
   comercialEmail,
   commissionFixedAmount,
+  commissionAssigned:transaction.commissionAssigned,currency:transaction.currency,
   isInitialSale,
   recurrenceSourceId,
   recurrenceScheduledDate,
@@ -1971,6 +1999,7 @@ const dbImplementation = {
   comercialId,
   comercialEmail,
   commissionFixedAmount,
+  commissionAssigned:transaction.commissionAssigned,currency:transaction.currency,
   isInitialSale,
   recurrenceSourceId,
   recurrenceScheduledDate,
@@ -3109,6 +3138,10 @@ const dbImplementation = {
   }
   phone = phone.replace(extrasRegex, '').trim();
 
+  let commissionEntries:ComercialAccount['commissionEntries']=[];
+  const entriesMatch=phone.match(/\s*\[COMMISSION_ENTRIES:([^\]]+)\]/);
+  if(entriesMatch){try{commissionEntries=JSON.parse(decodeURIComponent(entriesMatch[1]));}catch{}}
+  phone=phone.replace(/\s*\[COMMISSION_ENTRIES:[^\]]+\]/g,'').trim();
   let avatarUrl = '';
   const avatarRegex = /\s*\[AVATAR:([^\]]+)\]/g;
   const avatarMatch = avatarRegex.exec(phone);
@@ -3140,7 +3173,7 @@ const dbImplementation = {
   monthlyPerformance,
   legacyBonuses,
   mvpPointAdjustments,
-  extraCommissions,
+  extraCommissions, commissionEntries,
   createdAt: row.created_at || new Date().toISOString()
   };
  }) as ComercialAccount[];
@@ -3150,6 +3183,7 @@ const dbImplementation = {
 
  async insertComercialAccount(account: ComercialAccount, userId?: string): Promise<void> {
  let phone = account.phone || '';
+ if(account.commissionEntries?.length)phone+=` [COMMISSION_ENTRIES:${encodeURIComponent(JSON.stringify(account.commissionEntries))}]`;
  if (account.commissionPercentage !== undefined) {
   phone += ` [COMM:${account.commissionPercentage}]`;
  }
@@ -3207,6 +3241,24 @@ const dbImplementation = {
  invalidateCache('comerciales_accounts');
  },
 
+ async recordCommercialWithdrawal(accountId:string,input:Parameters<typeof prepareCommercialWithdrawal>[3]):Promise<void>{
+ invalidateCache('comerciales_accounts');invalidateCache('finance_transactions');
+ const raw=await supabase.from('comerciales_accounts').select('phone').eq('id',accountId).single();
+ if(raw.error)throw raw.error;
+ const [accounts,transactions,contacts]=await Promise.all([this.getComercialesAccounts(),this.getFinanceTransactions(),this.getContacts()]);
+ const account=accounts.find(a=>a.id===accountId);if(!account)throw Error('Comercial no encontrado.');
+ const payout=prepareCommercialWithdrawal(account,transactions,contacts,input);
+ if(account.payouts?.some(p=>p.id===payout.id)){await this.syncCommercialCashouts(account);return;}
+ const payouts=[...(account.payouts||[]),payout];
+ const previous=raw.data.phone;
+ const phone=(previous||'').replace(/\s*\[PAYOUTS:[^\]]+\]/g,'')+` [PAYOUTS:${encodeURIComponent(JSON.stringify(payouts))}]`;
+ let query=supabase.from('comerciales_accounts').update({phone}).eq('id',accountId);
+ query=previous===null?query.is('phone',null):query.eq('phone',previous);
+ const result=await query.select('id').maybeSingle();
+ if(result.error)throw result.error;if(!result.data)throw Error('El saldo ha cambiado. Actualiza y revisa la liquidación.');
+ invalidateCache('comerciales_accounts');
+ await this.syncCommercialCashouts({...account,payouts});
+ },
  async syncCommercialCashouts(account: ComercialAccount, userId?: string): Promise<string[]> {
  const transactions = (account.payouts || []).map(payout => buildCommercialCashout(account, payout)).filter((transaction): transaction is FinanceTransaction => transaction !== null);
  if (!transactions.length) return [];
@@ -3226,6 +3278,7 @@ const dbImplementation = {
 
  async updateComercialAccount(account: ComercialAccount, userId?: string): Promise<void> {
  let phone = account.phone || '';
+ if(account.commissionEntries?.length)phone+=` [COMMISSION_ENTRIES:${encodeURIComponent(JSON.stringify(account.commissionEntries))}]`;
  if (account.commissionPercentage !== undefined) {
   phone += ` [COMM:${account.commissionPercentage}]`;
  }
@@ -3413,7 +3466,7 @@ const operationFingerprint = (method: string, args: unknown[]): string => {
 };
 
 const isUserMutation = (method: string) =>
- /^(insert|update|upsert|delete)/.test(method) && !BACKGROUND_MUTATIONS.has(method);
+ (method === 'recordCommercialWithdrawal' || /^(insert|update|upsert|delete)/.test(method)) && !BACKGROUND_MUTATIONS.has(method);
 
 export const db: typeof dbImplementation = new Proxy<typeof dbImplementation>(dbImplementation, {
  get(target, property, receiver) {

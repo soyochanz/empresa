@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0.0",
+  "record_type": "subscription",
+  "id": "subscription_3d7fef8174484cd485cec760fc884557",
+  "client_id": "cli_altherasolutions",
+  "project_id": "prj_altherasolutions",
+  "created_at": "2026-11-28T11:22:58+00:00",
+  "source": {
+    "kind": "not_available",
+    "ref": "No contracted pack supplied; explicit task authorization remains applicable",
+    "evidence_ids": []
+  },
+  "data": {
+    "meaning": "Althera service scope, not end-customer Stripe subscriptions",
+    "pack": null,
+    "contract_ref": null,
+    "limits": null,
+    "status": "not_available"
+  }
+}

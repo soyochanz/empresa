@@ -1,3 +1,5 @@
+import CommercialPayments from './CommercialPayments';
+import {commercialLedger} from '../utils/commercialLedger';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
@@ -787,15 +789,14 @@ export default function ComercialesPanelScreen({
  const myTierInfo = getCommissionTierInfo(myClosuresForTier);
  const myInitialSalesVolume = getAutomaticCommissionableGrossVolume(myInitialTxsPaid as FinanceTransaction[], [], contacts);
  const myTotalSalesVolume = getAutomaticCommissionableGrossVolume(myInitialTxs as FinanceTransaction[], [], contacts);
- const myBenefitsEarned = getSalesCommissionTotal(myInitialTxsPaid, myCommissionPercentage);
- const myExtraCommissions = (comercial.extraCommissions || []).reduce((sum, extra) => sum + Number(extra.amount || 0), 0);
- const myBenefitsEarnedWithExtras = myBenefitsEarned + myExtraCommissions;
- const myBenefitsPotential = getSalesCommissionTotal(myInitialTxs, myCommissionPercentage) + myExtraCommissions;
- const myBenefitsPendingOnClientPayment = Math.max(0, myBenefitsPotential - myBenefitsEarnedWithExtras);
- const myBenefitsPaidOut = (comercial.payouts || [])
- .filter(p => p.status === 'completed')
- .reduce((sum, p) => sum + p.amount, 0);
- const myBenefitsReadyToPayout = Math.max(0, myBenefitsEarnedWithExtras - myBenefitsPaidOut);
+ const myLedger=commercialLedger(liveComercial,finTransactions,contacts).find(b=>b.currency==='EUR');
+ const myBenefitsEarned = myLedger?.earned||0;
+ const myExtraCommissions=0;
+ const myBenefitsEarnedWithExtras=myBenefitsEarned;
+ const myBenefitsPotential=myBenefitsEarned+(myLedger?.pending||0);
+ const myBenefitsPendingOnClientPayment=myLedger?.pending||0;
+ const myBenefitsPaidOut=myLedger?.paid||0;
+ const myBenefitsReadyToPayout=myLedger?.available||0;
  const myColdCallsCount = coldLeads
  .filter(l => l.assignedToEmail?.toLowerCase() === comercial.email.toLowerCase())
  .reduce((sum, l) => sum + (l.callsCount || 0), 0);
@@ -1415,109 +1416,7 @@ export default function ComercialesPanelScreen({
      {/* RIGHT COLUMN: PENDING COMISION & PAYOUTS HISTORY */}
     <div className="lg:col-span-7 space-y-6 text-left">
     
-    {/* ACCRUED COMISIONES BOX */}
-    <div className="bg-slate-950/40 border border-white/5 rounded-2xl p-6 grid grid-cols-1 md:grid-cols-4 gap-6">
-     <div className="space-y-1">
-     <span className="text-[9px] font-mono text-slate-400 uppercase tracking-widest block font-bold">Total Acumulado</span>
-     <span className="text-xl font-mono font-black text-amber-400 block">
-      {myBenefitsEarnedWithExtras.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}
-     </span>
-     <span className="text-[8px] font-mono text-slate-500 block">Comisión fijada {myCommissionPercentage}% sobre pagos cobrados</span>
-     </div>
-
-     <div className="space-y-1 border-t md:border-t-0 md:border-l border-white/5 md:pl-6">
-     <span className="text-[9px] font-mono text-slate-400 uppercase tracking-widest block font-bold">Total Liquidado</span>
-     <span className="text-xl font-mono font-black text-emerald-400 block">
-      {myBenefitsPaidOut.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}
-     </span>
-     <span className="text-[8px] font-mono text-slate-500 block">Historial de liquidaciones registradas</span>
-     </div>
-
-     <div className="space-y-1 border-t md:border-t-0 md:border-l border-white/5 md:pl-6 bg-amber-500/5 p-3 rounded-xl border border-amber-500/10">
-     <span className="text-[9px] font-mono text-amber-400 uppercase tracking-widest block font-bold">Listo para liquidar</span>
-     <span className="text-xl font-mono font-black text-white block">
-      {myBenefitsReadyToPayout.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}
-     </span>
-     <span className="text-[8px] font-mono text-amber-500/60 block">Listo para enviar a cuenta</span>
-     </div>
-
-     <div className="space-y-1 border-t md:border-t-0 md:border-l border-white/5 md:pl-6 bg-blue-500/5 p-3 rounded-xl border border-blue-500/10">
-     <span className="text-[9px] font-mono text-blue-300 uppercase tracking-widest block font-bold">Pendiente de cobro del cliente</span>
-     <span className="text-xl font-mono font-black text-blue-300 block">
-      {myBenefitsPendingOnClientPayment.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}
-     </span>
-     <span className="text-[8px] font-mono text-blue-400/70 block">Se activara cuando pague el cliente</span>
-     </div>
-    </div>
-    {/* TRANSACTION HISTORY TABLE */}
-    <div className="bg-[#020205]/40 rounded-2xl border border-white/5 p-6 space-y-4">
-     <div className="flex items-center justify-between">
-     <div className="flex items-center gap-2">
-      <History className="w-4 h-4 text-amber-400" />
-      <h4 className="font-bold text-white text-xs uppercase font-mono tracking-wider">Historial de Liquidaciónes</h4>
-     </div>
-     <span className="text-[8px] font-mono px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 font-bold border border-amber-500/10 uppercase">
-      {(comercial.payouts || []).length} transferencias
-     </span>
-     </div>
-
-     {(!comercial.payouts || comercial.payouts.length === 0) ? (
-     <div className="text-center py-12 border border-dashed border-white/5 rounded-xl">
-      <CreditCard className="w-8 h-8 text-slate-600 mx-auto mb-2" />
-      <p className="text-[10px] text-slate-400 font-mono font-bold uppercase">No hay transferencias registradas</p>
-      <p className="text-[9px] text-slate-500 max-w-xs mx-auto mt-1 leading-normal font-sans">
-      Cuando el administrador liquide tus comisiones acumuladas, aparecer el registro detallado aquí.
-      </p>
-     </div>
-     ) : (
-     <div className="overflow-x-auto rounded-xl border border-white/5">
-      <table className="w-full text-left border-collapse">
-      <thead>
-       <tr className="bg-white/[0.02] text-[9px] uppercase font-mono text-slate-400 border-b border-white/5 font-extrabold">
-       <th className="p-3">Fecha y Hora</th>
-       <th className="p-3 text-right">Importe Liquidado</th>
-       <th className="p-3">Destino</th>
-       <th className="p-3">Referencia / Estado</th>
-       </tr>
-      </thead>
-      <tbody className="divide-y divide-white/5 font-mono text-[11px]">
-       {[...comercial.payouts].sort((a,b) => b.date.localeCompare(a.date)).map((p) => {
-        const method = p.paymentMethod || (p.stripeTransferId?.startsWith('tr_') ? 'stripe' : 'transfer');
-       const methodLabel = method === 'stripe' ? 'Stripe' : method === 'cash' ? 'Cash' : 'Transferencia';
-       return (
-       <tr key={p.id} className="hover:bg-white/[0.01] transition-colors">
-        <td className="p-3 text-slate-300">
-        {new Date(p.date).toLocaleString('es-ES')}
-        </td>
-        <td className="p-3 font-bold text-emerald-400 text-right font-sans">
-        {p.amount.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}
-        </td>
-        <td className="p-3 font-sans">
-        <div className="flex flex-col">
-         <span className="text-white text-[11px] font-bold">{method === 'cash' ? 'Cash' : (p.bankName || 'Cuenta bancaria')}</span>
-         <span className="text-[9px] font-mono text-slate-400">{p.bankAccount}</span>
-        </div>
-        </td>
-        <td className="p-3 font-sans">
-        <div className="flex flex-col gap-1">
-         {p.stripeTransferId && (
-         <span className="text-[9px] font-mono bg-violet-500/10 text-violet-400 px-1.5 py-0.5 rounded border border-violet-500/10 w-fit">
-          {p.stripeTransferId}
-         </span>
-         )}
-         <span className="text-[8px] font-mono text-emerald-400 font-bold uppercase tracking-wider flex items-center gap-1">
-         Completado ({methodLabel})
-         </span>
-        </div>
-        </td>
-       </tr>
-       )})}
-      </tbody>
-      </table>
-     </div>
-     )}
-
-    </div>
+    <CommercialPayments accounts={[liveComercial]} transactions={finTransactions} contacts={contacts} readOnly/>
 
     </div>
 

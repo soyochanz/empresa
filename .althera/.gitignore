@@ -1,0 +1,6 @@
+private/
+raw/
+cache/
+*.env
+.env*
+secrets*

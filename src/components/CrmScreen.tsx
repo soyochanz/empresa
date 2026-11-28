@@ -1,3 +1,4 @@
+import ClientCommercialSettings from './ClientCommercialSettings';
 import {usePaymentSchedule} from '../hooks/usePaymentSchedule';
 import {invoiceStripeMethods} from '../utils/invoiceStripeMethods';
 import {clientHasBalance,isOpenClientCharge} from '../utils/clientBalance';
@@ -925,7 +926,7 @@ React.useEffect(() => {
   }
   // En leads de Cold Calling la comisión pertenece al caller de origen.
   // assignedUserEmail identifica al closer operativo y nunca debe usarse aquí.
-  setConvSelectedComercialId(originCommissionCommercial?.id || '');
+  setConvSelectedComercialId(convertingLead.commissionCommercialId || originCommissionCommercial?.id || '');
  }, [convertingLead?.id, originCommissionCommercial?.id]);
 
  const registerServiceFinancials = async (
@@ -947,7 +948,7 @@ React.useEffect(() => {
    ? new Date(`${convFirstPaymentDate}T12:00:00`)
    : now;
   const safeClientEmail = contact.email?.trim() || `${contact.id}@clientes.althera.local`;
-  const commercial = options.commercial;
+  const commercial = options.commercial || comercialesList.find(c=>c.id===contact.commissionCommercialId);
   const commercialEmail = commercial?.email || '';
   let createdInvoiceId: string | undefined;
 
@@ -1003,6 +1004,7 @@ React.useEffect(() => {
      stripeInstallmentIndex: index,
      stripeInstallmentCount: installmentCount,
      invoiceId,
+     commissionAssigned:!!invoiceCommercialId,
      comercialId: invoiceCommercialId,
      comercialEmail: invoiceCommercialEmail,
      isInitialSale: isCommissionableInitialInvoice,
@@ -1093,6 +1095,7 @@ React.useEffect(() => {
     paymentMethod: convPaymentMethod,
     clientId: contact.id,
     stripePlanId: convPaymentMethod === 'stripe' ? recurringPlanId : undefined,
+    commissionAssigned: !!commercial?.id,
     comercialId: commercial?.id,
     comercialEmail: commercialEmail,
     isInitialSale: false,
@@ -3200,8 +3203,9 @@ React.useEffect(() => {
  return nameMatch || companyMatch || emailMatch;
  });
 
- const activeLeads = searchFilteredContacts.filter(c => c.status === 'Lead' && !archivedContactIds.includes(c.id));
- const activeClients = searchFilteredContacts.filter(c => c.status === 'Client' && !archivedContactIds.includes(c.id));
+ const activeLeads = searchFilteredContacts.filter(c => c.status === 'Lead' && !c.isReferred && !archivedContactIds.includes(c.id));
+ const activeClients = searchFilteredContacts.filter(c => c.status === 'Client' && !c.isReferred && !archivedContactIds.includes(c.id));
+ const referredClients=searchFilteredContacts.filter(c=>c.isReferred&&!archivedContactIds.includes(c.id));
  const archivedContacts = searchFilteredContacts.filter(c => archivedContactIds.includes(c.id));
 
  const filteredContacts = crmFilter === 'active' ? [...activeLeads, ...activeClients] : archivedContacts;
@@ -3287,7 +3291,7 @@ React.useEffect(() => {
   {/* Kanban Board Container */}
   <div className="flex-1 flex flex-col min-h-0">
    {crmFilter === 'active' ? (
-   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 min-h-0 xl:overflow-hidden">
+   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 flex-1 min-h-0 xl:overflow-hidden">
     {/* Leads Column */}
     <div 
     className={`flex flex-col bg-gradient-to-b from-blue-500/[0.035] to-white/[0.018] backdrop-blur-md rounded-[26px] border border-white/[0.07] p-4 min-h-[320px] xl:min-h-0 transition-all duration-300 shadow-[0_16px_45px_rgba(0,0,0,.16)] ${
@@ -3343,6 +3347,7 @@ React.useEffect(() => {
      {activeClients.length === 0 && renderEmptyPlaceholder('client')}
     </div>
     </div>
+    <div className="flex flex-col rounded-[26px] border border-violet-400/20 bg-violet-400/[0.035] p-4 min-h-[320px] xl:min-h-0"><div className="flex justify-between mb-4 pb-2 border-b border-white/10"><h3 className="font-semibold text-xs text-violet-400">CLIENTES DERIVADOS</h3><span>{referredClients.length}</span></div><p className="text-xs text-slate-400 mb-4">Colaboraciones con empresas asociadas. Fuera de los totales generales.</p><div className="flex-1 overflow-y-auto space-y-3">{referredClients.map(renderContactCard)}</div></div>
    </div>
    ) : (
    /* Archived Column (Full width when on Archived tab) */
@@ -3528,6 +3533,7 @@ React.useEffect(() => {
      <p className="text-xs text-slate-400">{selectedContact.name} · {selectedContact.role || 'Contacto principal'}</p>
      
      <ClientQuickLinks contact={selectedContact} onInvoices={()=>setInvoiceContactId(selectedContact.id)} onContracts={()=>setContractContactId(selectedContact.id)}/>
+     <ClientCommercialSettings key={selectedContact.id} contact={selectedContact} accounts={comercialesList} onSave={onUpdateContact}/>
      {/* Copy Client ID Button */}
      <button 
      onClick={() => {

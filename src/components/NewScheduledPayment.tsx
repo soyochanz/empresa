@@ -1,3 +1,5 @@
+import {assignClientCommercial} from '../utils/commercialLedger';
+import CommercialAssignment from './CommercialAssignment';
 import ChargeConceptPicker from './ChargeConceptPicker';
 import './clientInvoices.css';
 import PaymentClientPicker from './PaymentClientPicker';
@@ -9,6 +11,7 @@ import {authenticatedFetch} from '../utils/authenticatedFetch';
 import {prepareScheduledPayment,type PaymentDraft} from '../utils/createScheduledPayment';
 import {toFinanceDateKey} from '../utils/financeRecurrence';
 export default function NewScheduledPayment({contacts,onSaved,onClose,editing}:{key?:string;editing?:ScheduledPayment;contacts:ClientContact[];onSaved:()=>void;onClose:()=>void}){
+ const [assignment,setAssignment]=useState<Partial<import('../types').FinanceTransaction>>({});
  const [clientCreating,setClientCreating]=useState(false);
  const [addedContacts,setAddedContacts]=useState<ClientContact[]>([]);
  const availableContacts=[...contacts,...addedContacts.filter(c=>!contacts.some(existing=>existing.id===c.id))];
@@ -22,7 +25,7 @@ export default function NewScheduledPayment({contacts,onSaved,onClose,editing}:{
   if(editing?.source==='stripe'&&!confirmed)throw Error('Confirma la sustitución de la recurrencia Stripe anterior.');
   if(editing?.source==='manual'&&draft.date<toFinanceDateKey(new Date()))throw Error('La edición se aplica desde hoy o una fecha futura para conservar el historial.');
   if(!request.current)request.current=prepareScheduledPayment(draft,availableContacts,`agenda_${crypto.randomUUID()}`);
-  const {transaction,checkout}=request.current;
+  const {checkout}=request.current; const transaction=assignClientCommercial({...request.current.transaction,...assignment},availableContacts.find(c=>c.id===draft.clientId));
   const existing=await db.getFinanceTransactions();
   if(editing?.source==='manual'&&!existing.some(t=>t.id===editing.transactionId))throw Error('No se encuentra la recurrencia original.');
   if(!existing.some(t=>t.id===transaction.id))await db.insertFinanceTransaction(transaction);
@@ -50,6 +53,7 @@ export default function NewScheduledPayment({contacts,onSaved,onClose,editing}:{
 
  <ChargeConceptPicker onSelect={value=>update('concept',value)}/>
  <label>Concepto<input required maxLength={180} placeholder="Ej. Posicionamiento SEO" value={draft.concept} onChange={e=>update('concept',e.target.value)}/></label>
+ <CommercialAssignment value={assignment} client={availableContacts.find(c=>c.id===draft.clientId)} onChange={setAssignment}/>
  <div className="pay-create-grid"><label>Importe por cobro (EUR)<input required type="number" min="0.01" max="1000000" step="0.01" value={draft.amount} onChange={e=>update('amount',e.target.value)}/></label><label>Método<select disabled={!!editing} value={draft.method} onChange={e=>update('method',e.target.value)}><option value="transfer">Transferencia</option><option value="cash">Efectivo</option><option value="stripe">Stripe · generar enlace</option></select></label><label>Frecuencia<select value={draft.period} onChange={e=>update('period',e.target.value)}>{draft.method!=='stripe'&&<option value="weekly">Semanal</option>}<option value="monthly">Mensual</option><option value="yearly">Anual</option></select></label><label>{editing?"Cuotas de la nueva recurrencia":"Número de cuotas"}<input type="number" min="1" max="120" placeholder="Sin límite" value={draft.count} onChange={e=>update('count',e.target.value)}/></label></div>
  {draft.method==='stripe'&&<label>Primer cargo<select value={draft.scheduled?'scheduled':'now'} onChange={e=>update('scheduled',e.target.value==='scheduled')}><option value="now">Al completar el enlace</option><option value="scheduled">Programar una fecha</option></select></label>}
  {(draft.method!=='stripe'||draft.scheduled)&&<label>Fecha del primer cobro<input required type="date" value={draft.date} onChange={e=>update('date',e.target.value)}/></label>}

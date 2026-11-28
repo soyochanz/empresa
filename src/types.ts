@@ -32,7 +32,20 @@ export interface InquiryMessage {
  created_at?: string;
 }
 
+export interface ReferralAgreement {
+ id:string; concept:string; partner:string; amount:number; currency:'EUR'|'USD';
+ frequency:'once'|'monthly'|'yearly'|'installments'; installments?:number;
+ startDate:string; endDate?:string; paidDates?:string[]; altheraPercentage:number; commercialPercentage:number; active:boolean;
+}
+export interface CommercialCommissionEntry {
+ id:string; clientId?:string; description:string; date:string; currency:'EUR'|'USD';
+ amount:number; baseAmount?:number; percentage?:number; kind:'sale'|'recurring'|'referral'|'adjustment';
+ status:'earned'|'awaiting_client'; linkedTransactionIds?:string[]; replacesExtraIds?:string[];
+}
 export interface ClientContact {
+ commissionCommercialId?:string;
+ isReferred?:boolean;
+ referralAgreements?:ReferralAgreement[];
  id: string;
  name: string;
  email: string;
@@ -159,6 +172,8 @@ export interface Activity {
 }
 
 export interface FinanceTransaction {
+ currency?: 'EUR'|'USD';
+ commissionAssigned?:boolean;
  commissionFixedAmount?: number; // Agreed commission for this payment; overrides the percentage.
  id: string;
  createdAt?: string; // Database creation time, used for balance cutoffs and audit views
@@ -237,6 +252,10 @@ export interface Invoice {
 }
 
 export interface PayoutTransaction {
+ currency?:'EUR'|'USD';
+ note?:string;
+ historical?:boolean;
+ financeAmount?:number;
  id: string;
  comercialId: string;
  amount: number;
@@ -250,6 +269,7 @@ export interface PayoutTransaction {
 }
 
 export interface ExtraCommission {
+ currency?:'EUR'|'USD';
  id: string;
  amount: number;
  date: string;
@@ -262,6 +282,7 @@ export interface ExtraCommission {
 }
 
 export interface ComercialAccount {
+ commissionEntries?:CommercialCommissionEntry[];
  id: string;
  name: string;
  email: string;

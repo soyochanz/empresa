@@ -1,3 +1,6 @@
+import {commercialLedger,minor} from '../utils/commercialLedger';
+import CommercialAssignment from './CommercialAssignment';
+import CommercialPayments from './CommercialPayments';
 import { DEFAULT_INVOICE_ISSUER } from '../utils/invoiceIssuer';
 import CompanyPayments from './CompanyPayments';
 import {paymentsForMonth} from '../utils/paymentSchedule';
@@ -1057,6 +1060,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  const [txIsRecurring, setTxIsRecurring] = useState(false);
  const [txPeriod, setTxPeriod] = useState<'weekly' | 'monthly' | 'quarterly' | 'yearly'>('monthly');
  const [txStatus, setTxStatus] = useState<'paid' | 'pending'>('paid');
+ const [txAssignment,setTxAssignment]=useState<Partial<FinanceTransaction>>({});
  const [txInvoiceId, setTxInvoiceId] = useState<string>('');
  const [txPaymentMethod, setTxPaymentMethod] = useState<'cash' | 'transfer' | 'card' | undefined>(undefined);
  const [txPaymentAccount, setTxPaymentAccount] = useState<FinanceTransaction['paymentAccount']>(undefined);
@@ -1598,29 +1602,14 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  .filter(t => t.type === 'expense' && t.status === 'paid')
  .reduce((sum, t) => sum + t.amount, 0);
 
- // Commissions are earned when the linked initial sale is paid. Previously
- // this metric only counted completed payouts, so it incorrectly showed zero
- // while a commercial still had money ready to be liquidated.
+ // Reconciled entries replace their original receipts; partner referral amounts remain outside financial totals.
  const calculateAccruedCommercialCommissions = (
-  paidTransactions: FinanceTransaction[],
-  includeExtra: (date: string) => boolean,
+  _paidTransactions: FinanceTransaction[],
+  includeDate: (date: string) => boolean,
  ) => rankableComercialesList.reduce((sum, commercial) => {
-  const belongsToCommercial = (transaction: FinanceTransaction) =>
-   transaction.comercialId === commercial.id ||
-   Boolean(transaction.comercialEmail && transaction.comercialEmail.toLowerCase() === commercial.email.toLowerCase());
-  const allInitialSales = nonRecurringTransactions.filter(transaction => isAutomaticCommissionEligible(transaction) && belongsToCommercial(transaction));
-  const scopedPaidInitialSales = paidTransactions.filter(transaction =>
-   isAutomaticCommissionEligible(transaction) && transaction.status === 'paid' && belongsToCommercial(transaction)
-  );
-  const closures = countUniqueInitialSales(allInitialSales);
-  const commissionPercentage = commercial.commissionPercentage ?? getTieredCommission(closures);
-  const commissionableGrossVolume = getAutomaticCommissionableGrossVolume(scopedPaidInitialSales, invoices, contacts);
-  const salesCommission = getSalesCommissionTotal(scopedPaidInitialSales, commissionPercentage);
-  const extras = (commercial.extraCommissions || [])
-   .filter(extra => includeExtra(extra.date))
-   .reduce((extraSum, extra) => extraSum + Number(extra.amount || 0), 0);
-  return sum + salesCommission + extras;
- }, 0);
+  const ledger=commercialLedger(commercial,transactions,contacts).find(b=>b.currency==='EUR');
+  return sum+(ledger?.entries||[]).filter(e=>e.status==='earned'&&e.kind!=='referral'&&includeDate(e.date)).reduce((total,e)=>total+minor(e.amount),0)/100;
+ },0);
  const commercialSalaries = calculateAccruedCommercialCommissions(
   valuedAnalyticsTransactions,
   date => analyticsRange === 'all' || getFinanceDateKey(date).startsWith(analyticsMonthKey),
@@ -1930,6 +1919,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   recurrenceOccurrenceCount: txIsRecurring && txRecurrenceCount ? Number(txRecurrenceCount) : undefined,
   status: txIsRecurring && !isEditingTx && (txPaymentMethod === 'cash' || txPaymentMethod === 'transfer') ? 'pending' : txStatus,
   invoiceId: txInvoiceId || undefined,
+  clientId:selectedTransactionInvoice?.clientId||existingTransaction?.clientId,
   paymentMethod: txPaymentMethod,
   paymentAccount: txPaymentAccount,
   firstAmount: txIsRecurring && txFirstAmount ? Math.abs(Number(txFirstAmount)) : undefined,
@@ -1937,6 +1927,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   comercialId: selectedTransactionInvoice?.comercialId || existingTransaction?.comercialId,
   comercialEmail: selectedTransactionInvoice?.comercialEmail || existingTransaction?.comercialEmail,
   isInitialSale: selectedInvoiceIsInitialSale,
+  ...txAssignment,
  };
 
  try {
@@ -1987,6 +1978,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  setTxDescription(tx.description);
  setTxIsRecurring(!!tx.isRecurring);
  setTxPeriod(tx.recurrencePeriod || 'monthly');
+ setTxAssignment({comercialId:tx.comercialId,comercialEmail:tx.comercialEmail,commissionAssigned:tx.commissionAssigned});
  setTxStatus(tx.status);
  setTxInvoiceId(tx.invoiceId || '');
  setTxPaymentMethod(tx.paymentMethod);
@@ -2020,6 +2012,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  };
 
  const resetTxForm = () => {
+ setTxAssignment({});
  setTxModalTab('new');
  setPendingMonth(toFinanceDateKey(new Date()).slice(0, 7));
  setIsEditingTx(false);
@@ -5336,293 +5329,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   </div>
   )}
 
-  {/* Tab Content 5: Comerciales Performance & Finance Tracking */}
-  {activeTab === 'comerciales' && (
-  <div className="space-y-6 text-left">
-   {/* Key Metrics across commercials */}
-   <div className="finance-metric-grid finance-metric-grid-wide grid grid-cols-1 sm:grid-cols-3 gap-5">
-   {/* Total Sales Volume */}
-   {(() => {
-    const totalVentasComerciales = rankableComercialesList.reduce((sum, com) => {
-    const txs = ledgerTransactions.filter(tx =>
-     isAutomaticCommissionEligible(tx) &&
-     (tx.comercialId === com.id || (tx.comercialEmail && tx.comercialEmail.toLowerCase() === com.email.toLowerCase()))
-    );
-    return sum + getAutomaticCommissionableGrossVolume(txs, invoices, contacts);
-    }, 0);
-
-    const totalComisionesDevengadas = rankableComercialesList.reduce((sum, com) => {
-    const txs = ledgerTransactions.filter(tx =>
-     isAutomaticCommissionEligible(tx) &&
-     (tx.comercialId === com.id || (tx.comercialEmail && tx.comercialEmail.toLowerCase() === com.email.toLowerCase()))
-    );
-    const paidTxs = txs.filter(tx => tx.status === 'paid');
-    const volume = getAutomaticCommissionableGrossVolume(paidTxs, invoices, contacts);
-    
-    const clientsCount = contacts.filter(c => 
-     c.status === 'Client' && 
-     (c.contactedByComercialEmail && c.contactedByComercialEmail.toLowerCase() === com.email.toLowerCase())
-    ).length;
-    const closures = Math.max(clientsCount, countUniqueInitialSales(txs));
-    const pct = com.commissionPercentage ?? getTieredCommission(closures);
-    
-    const extras = (com.extraCommissions || []).reduce((extraSum, extra) => extraSum + Number(extra.amount || 0), 0);
-    return sum + getSalesCommissionTotal(paidTxs, pct) + extras;
-    }, 0);
-
-    const avgComm = rankableComercialesList.length
-    ? Math.round(rankableComercialesList.reduce((sum, com) => {
-     const txs = ledgerTransactions.filter(tx =>
-      isAutomaticCommissionEligible(tx) &&
-      (tx.comercialId === com.id || (tx.comercialEmail && tx.comercialEmail.toLowerCase() === com.email.toLowerCase()))
-     );
-     const clientsCount = contacts.filter(c => 
-      c.status === 'Client' && 
-      (c.contactedByComercialEmail && c.contactedByComercialEmail.toLowerCase() === com.email.toLowerCase())
-     ).length;
-     const closures = Math.max(clientsCount, countUniqueInitialSales(txs));
-     return sum + (com.commissionPercentage ?? getTieredCommission(closures));
-     }, 0) / rankableComercialesList.length)
-    : 10;
-
-    return (
-    <>
-     <div className="bg-[#0b1329]/30 backdrop-blur-md border border-white/5 p-5 rounded-3xl relative overflow-hidden">
-     <div className="absolute top-5 right-5 bg-blue-500/10 rounded-2xl p-3 border border-blue-500/10">
-      <TrendingUp className="w-5 h-5 text-blue-400" />
-     </div>
-     <span className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-widest block">Base neta de Upfront</span>
-     <h3 className="text-3xl font-black text-white mt-2 font-mono">
-      {totalVentasComerciales.toLocaleString('es-ES', { minimumFractionDigits: 2 })}<span className="text-blue-400 text-lg ml-1 font-sans">€</span>
-     </h3>
-     <p className="text-[10px] text-slate-400 font-mono mt-3">
-      Pagos iniciales con impuestos, sin recurrencias
-     </p>
-     </div>
-
-     <div className="bg-[#0b1329]/30 backdrop-blur-md border border-amber-500/10 p-5 rounded-3xl relative overflow-hidden shadow-lg shadow-amber-500/5">
-     <div className="absolute top-5 right-5 bg-amber-500/10 rounded-2xl p-3 border border-amber-500/20">
-      <DollarSign className="w-5 h-5 text-amber-400" />
-     </div>
-     <span className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-widest block">Comisiones Acumuladas</span>
-     <h3 className="text-3xl font-black text-amber-400 mt-2 font-mono">
-      {totalComisionesDevengadas.toLocaleString('es-ES', { minimumFractionDigits: 2 })}<span className="text-amber-400 text-lg ml-1 font-sans">€</span>
-     </h3>
-     <p className="text-[10px] text-amber-500/70 font-mono mt-3">
-      Sobre el pago inicial bruto cobrado
-     </p>
-     </div>
-
-     <div className="bg-[#0b1329]/30 backdrop-blur-md border border-white/5 p-5 rounded-3xl relative overflow-hidden">
-     <div className="absolute top-5 right-5 bg-purple-500/10 rounded-2xl p-3 border border-purple-500/10">
-      <Repeat className="w-5 h-5 text-purple-450" />
-     </div>
-     <span className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-widest block">Comisión Media Pactada</span>
-     <h3 className="text-3xl font-black text-white mt-2 font-mono">
-      {avgComm}%
-     </h3>
-     <p className="text-[10px] text-slate-400 font-mono mt-3">
-      Promedio de comerciales activos
-     </p>
-     </div>
-    </>
-    );
-   })()}
-   </div>
-
-   {/* Table List of Salespeople with their metrics */}
-   <div className="bg-[#0b1329]/10 backdrop-blur-md border border-white/5 rounded-3xl overflow-hidden shadow-xl">
-   <div className="p-6 border-b border-white/5 text-left">
-    <h4 className="text-xs font-mono font-bold text-slate-400 uppercase tracking-widest">Liquidaciones y Comisiones por Comercial</h4>
-    <p className="text-[10px] text-slate-500 mt-1">Beneficios devengados calculados sobre la primera venta de clientes asignados que provienen de llamadas frías</p>
-   </div>
-   
-   <div className="overflow-x-auto font-sans">
-    <table className="w-full text-left border-collapse">
-    <thead>
-     <tr className="border-b border-white/5 bg-[#0b1329]/40 text-[9px] font-mono text-slate-500 uppercase tracking-widest">
-     <th className="p-4 font-bold">Comercial / Email</th>
-     <th className="p-4 font-bold">% Comisión</th>
-     <th className="p-4 font-bold">Clientes Cerrados</th>
-     <th className="p-4 font-bold">Ventas Vinculadas</th>
-     <th className="p-4 font-bold text-right">Beneficio Devengado</th>
-     </tr>
-    </thead>
-    <tbody className="divide-y divide-white/5">
-     {rankableComercialesList.length === 0 ? (
-     <tr>
-      <td colSpan={5} className="p-16 text-center text-slate-500 text-xs font-light">
-      No hay comerciales autorizados registrados.
-      </td>
-     </tr>
-     ) : (
-     rankableComercialesList.map(com => {
-      const txs = ledgerTransactions.filter(tx =>
-      isAutomaticCommissionEligible(tx) &&
-      (tx.comercialId === com.id || (tx.comercialEmail && tx.comercialEmail.toLowerCase() === com.email.toLowerCase()))
-      );
-      const volume = getAutomaticCommissionableGrossVolume(txs, invoices, contacts);
-      const paidTxs = txs.filter(tx => tx.status === 'paid');
-      const paidVolume = getAutomaticCommissionableGrossVolume(paidTxs, invoices, contacts);
-      
-      const clientsCount = contacts.filter(c => 
-      c.status === 'Client' && 
-      (c.contactedByComercialEmail && c.contactedByComercialEmail.toLowerCase() === com.email.toLowerCase())
-      ).length;
-      
-      const closures = Math.max(clientsCount, countUniqueInitialSales(txs));
-      const pct = com.commissionPercentage ?? getTieredCommission(closures);
-      const extras = (com.extraCommissions || []).reduce((sum, extra) => sum + Number(extra.amount || 0), 0);
-      const benefits = getSalesCommissionTotal(paidTxs, pct) + extras;
-
-      return (
-      <tr key={com.id} className="text-xs hover:bg-white/[0.01] transition-colors">
-       <td className="p-4 text-left">
-       <div>
-        <span className="font-bold text-white block">{com.name}</span>
-        <span className="text-[10px] font-mono text-slate-500 block mt-0.5">{com.email}</span>
-       </div>
-       </td>
-       <td className="p-4 text-left font-mono">
-       <div className="flex items-center gap-1.5">
-        <span className="font-bold text-amber-400">{pct}%</span>
-       </div>
-       </td>
-       <td className="p-4 text-left font-mono">
-       <span className="px-2 py-0.5 bg-white/5 border border-white/10 rounded-lg text-slate-300">
-        {clientsCount} {clientsCount === 1 ? 'cliente' : 'clientes'}
-       </span>
-       </td>
-       <td className="p-4 text-left font-mono">
-       <div className="text-slate-300 font-semibold">
-        {paidVolume.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}
-       </div>
-       <div className="text-[9px] text-slate-500">
-        de {volume.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })} neto adjudicado
-       </div>
-       </td>
-       <td className="p-4 text-right font-mono text-amber-400 font-bold text-sm">
-       <div>{benefits.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}</div>
-       {volume > paidVolume && (
-        <div className="text-[9px] text-slate-500 font-medium">
-        + {((volume - paidVolume) * (pct / 100)).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })} pendiente
-        </div>
-       )}
-       {extras > 0 && (
-        <div className="text-[9px] text-cyan-300 font-medium">
-        + {extras.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })} extra
-        </div>
-       )}
-       </td>
-      </tr>
-      );
-     })
-     )}
-    </tbody>
-    </table>
-   </div>
-   </div>
-
-   {/* Audit Trail: Initial sales records */}
-   <div className="bg-[#0b1329]/10 backdrop-blur-md border border-white/5 rounded-3xl p-6 space-y-4">
-   <h4 className="text-xs font-mono font-bold text-slate-400 uppercase tracking-widest text-left">Bitácora de Ventas Iniciales (Vincular Comisiones)</h4>
-   
-   <div className="overflow-x-auto text-xs">
-    <table className="w-full">
-    <thead>
-     <tr className="border-b border-white/5 text-[9px] font-mono uppercase tracking-widest text-slate-500 text-left">
-     <th className="p-3">Concepto Venta</th>
-     <th className="p-3">Comercial Asignado</th>
-     <th className="p-3">Fecha</th>
-     <th className="p-3">Importe</th>
-     <th className="p-3 text-right">Comisión (%)</th>
-     </tr>
-    </thead>
-    <tbody className="divide-y divide-white/5">
-     {(() => {
-     const initialTxs = getUniqueInitialSales(ledgerTransactions.filter(isAutomaticCommissionEligible)).sort((a, b) => {
-      const statusPriority = Number(a.status !== 'pending') - Number(b.status !== 'pending');
-      if (statusPriority !== 0) return statusPriority;
-      return `${b.date}_${b.id}`.localeCompare(`${a.date}_${a.id}`);
-     });
-     if (initialTxs.length === 0) {
-      return (
-      <tr>
-       <td colSpan={5} className="p-8 text-center text-slate-500 text-xs font-light">
-       No se han asentado ventas iniciales en la bitácora todavía. Al registrar ventas provenientes de cold calling, aparecerán aquí automáticamente.
-       </td>
-      </tr>
-      );
-     }
-     return initialTxs.map(t => {
-      // Find commercial
-      const assignedCom = comercialesList.find(com => 
-      com.id === t.comercialId || (t.comercialEmail && com.email.toLowerCase() === t.comercialEmail.toLowerCase())
-      );
-      const comName = assignedCom ? assignedCom.name : (t.comercialEmail || 'N/A');
-      
-      let commPct = 10;
-      if (assignedCom) {
-      const comTxs = ledgerTransactions.filter(tx =>
-       isAutomaticCommissionEligible(tx) &&
-       (tx.comercialId === assignedCom.id || (tx.comercialEmail && tx.comercialEmail.toLowerCase() === assignedCom.email.toLowerCase()))
-      );
-      const clientsCount = contacts.filter(c => 
-       c.status === 'Client' && 
-       (c.contactedByComercialEmail && c.contactedByComercialEmail.toLowerCase() === assignedCom.email.toLowerCase())
-      ).length;
-      const closures = Math.max(clientsCount, countUniqueInitialSales(comTxs));
-      commPct = assignedCom.commissionPercentage ?? getTieredCommission(closures);
-      }
-      
-      const isPaid = t.status === 'paid';
-      const commissionableGross = getCommissionableGrossAmount(t, invoices, contacts);
-      const commVal = isPaid ? getSalesCommission(t, commPct) : 0;
-      const potentialComm = getSalesCommission(t, commPct);
-
-      return (
-      <tr key={t.id} className="hover:bg-white/[0.01] transition-colors text-left">
-       <td className="p-3">
-       <span className="font-bold text-white block">{t.description}</span>
-       <span className="text-[9px] font-mono text-slate-500 select-all">{t.id}</span>
-       </td>
-       <td className="p-3">
-       <span className="text-slate-300 font-medium">{comName}</span>
-       </td>
-       <td className="p-3 text-slate-400 font-mono">{t.date}</td>
-       <td className="p-3 font-mono font-bold text-emerald-400">
-       <div>{commissionableGross.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}</div>
-       <span className="block text-[8px] text-slate-500">Importe con impuestos</span>
-       <span className={`text-[8px] font-mono font-bold px-1 py-0.2 rounded mt-0.5 inline-block uppercase tracking-wider ${
-        isPaid ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-       }`}>
-        {isPaid ? 'Cobrado' : 'Por cobrar'}
-       </span>
-       </td>
-       <td className="p-3 text-right font-mono">
-       {isPaid ? (
-        <>
-        <span className="text-emerald-400 font-bold block">{commVal.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}</span>
-        <span className="text-[9px] text-slate-500 block">Basado en {commPct}% (Pagado)</span>
-        </>
-       ) : (
-        <>
-        <span className="text-slate-500 font-bold block">{commVal.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}</span>
-        <span className="text-[9px] text-amber-500/70 block">{potentialComm.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })} pendiente de cobro</span>
-        </>
-       )}
-       </td>
-      </tr>
-      );
-     });
-     })()}
-    </tbody>
-    </table>
-   </div>
-   </div>
-
-  </div>
-  )}
+  {activeTab === 'comerciales' && <CommercialPayments accounts={rankableComercialesList} transactions={transactions} contacts={contacts} onSaved={()=>{void db.getFinanceTransactions().then(setTransactions);onRefreshFinance?.();}}/>}
 
   <div className="finance-quick-create fixed bottom-6 right-6 z-[80] flex flex-col items-end gap-3 print:hidden">
    {quickCreateOpen && (
@@ -5963,6 +5670,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      </button>
     </div>
 
+    <CommercialAssignment value={txAssignment} onChange={setTxAssignment}/>
     {txIsRecurring && (
      <div className="pt-2 animate-fade-in space-y-3 block">
      <div className="block">

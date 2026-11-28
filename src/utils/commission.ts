@@ -1,7 +1,9 @@
 import { ClientContact, FinanceTransaction, Invoice } from '../types';
 
 export const isAutomaticCommissionEligible = (transaction: FinanceTransaction): boolean => {
- if (transaction.excludedFromLedger) return false;
+ if (transaction.excludedFromLedger || transaction.type !== 'income') return false;
+ if (transaction.commissionAssigned === true) return !transaction.isRecurring;
+ if (transaction.commissionAssigned === false) return false;
  if (transaction.isInitialSale !== true || transaction.isRecurring || transaction.recurrenceSourceId) return false;
  // A combined service may mention recurrence in its concept. Metadata and the
  // accounting category, rather than free text, determine which leg commissions.
@@ -40,7 +42,7 @@ export const getAutomaticCommissionableGrossVolume = (
 export const getSalesCommission = (transaction: FinanceTransaction, percentage: number): number => {
  if (!isAutomaticCommissionEligible(transaction)) return 0;
  if (transaction.commissionFixedAmount !== undefined && Number.isFinite(transaction.commissionFixedAmount)) return Math.max(0, transaction.commissionFixedAmount);
- return getCommissionableGrossAmount(transaction) * percentage / 100;
+ return Math.round(getCommissionableGrossAmount(transaction) * percentage) / 100;
 };
 export const getSalesCommissionTotal = (transactions: FinanceTransaction[], percentage: number): number =>
  transactions.reduce((sum, transaction) => sum + getSalesCommission(transaction, percentage), 0);
