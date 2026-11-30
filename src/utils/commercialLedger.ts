@@ -43,8 +43,8 @@ export function commercialLedger(account:ComercialAccount,transactions:FinanceTr
  const currencies=[...new Set([...rows.map(r=>r.currency),...(account.payouts||[]).map(p=>p.currency||'EUR')])];
  return currencies.map(currency=>{
   const entries=rows.filter(r=>r.currency===currency).sort((a,b)=>b.date.localeCompare(a.date));
-  const earned=entries.filter(r=>r.status==='earned').reduce((s,r)=>s+minor(r.amount),0);
-  const pending=entries.filter(r=>r.status==='awaiting_client').reduce((s,r)=>s+minor(r.amount),0);
+  const earned=entries.filter(r=>r.kind!=='referral'&&r.status==='earned').reduce((s,r)=>s+minor(r.amount),0);
+  const pending=entries.filter(r=>r.kind!=='referral'&&r.status==='awaiting_client').reduce((s,r)=>s+minor(r.amount),0);
   const paid=(account.payouts||[]).filter(p=>p.status==='completed'&&(p.currency||'EUR')===currency).reduce((s,p)=>s+minor(p.amount),0);
   return {currency,entries,earned:earned/100,pending:pending/100,paid:paid/100,available:Math.max(0,earned-paid)/100,overpaid:Math.max(0,paid-earned)/100};
  });
@@ -55,13 +55,5 @@ export function prepareCommercialWithdrawal(account:ComercialAccount,transaction
  const balance=commercialLedger(account,transactions,clients).find(b=>b.currency===input.currency);
  if(!Number.isFinite(input.amount)||minor(input.amount)<=0||Math.abs(input.amount*100-minor(input.amount))>0.00001||!balance||minor(input.amount)>minor(balance.available))throw Error('El importe debe ser positivo y no superar el saldo disponible.');
  if(!['cash','transfer'].includes(input.method)||!/^\d{4}-\d{2}-\d{2}$/.test(input.date)||(!Number.isFinite(Date.parse(input.date))||new Date(input.date).toISOString().slice(0,10)!==input.date))throw Error('Revisa la fecha y el método de pago.');
- // Allocate oldest earned commissions first; referred amounts remain outside the company ledger.
- let consumed=minor(balance.paid),remaining=minor(input.amount),financeAmount=0;
- for(const entry of [...balance.entries].filter(e=>e.status==='earned').sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id))){
-  const amount=minor(entry.amount),used=Math.min(consumed,amount);consumed-=used;
-  const taken=Math.min(remaining,amount-used);remaining-=taken;
-  if(entry.kind!=='referral')financeAmount+=taken;
-  if(!remaining)break;
- }
- return {id:input.id,comercialId:account.id,financeAmount:financeAmount/100,amount:minor(input.amount)/100,currency:input.currency,date:input.date,status:'completed',bankAccount:input.method==='cash'?'Efectivo':account.iban||'',paymentMethod:input.method,note:input.note?.trim()};
+ return {id:input.id,comercialId:account.id,amount:minor(input.amount)/100,currency:input.currency,date:input.date,status:'completed',bankAccount:input.method==='cash'?'Efectivo':account.iban||'',paymentMethod:input.method,note:input.note?.trim()};
 }

@@ -27,7 +27,7 @@ const referred={...client,isReferred:true,referralAgreements:[{id:'agreement_tes
 const entries=referralEntries(referred,new Date(2026,3,1));
 assert.deepEqual(entries.map(e=>e.baseAmount),[33.34,33.33,33.33]);
 assert.deepEqual(entries.map(e=>e.status),['earned','awaiting_client','awaiting_client']);
-assert.equal(commercialLedger(account,[],[referred],new Date(2026,3,1))[0].available,3.33);
+assert.equal(commercialLedger(account,[],[referred],new Date(2026,3,1))[0].available,0);
 assert.equal(buildCommercialCashout(account,{...payout,historical:true}),null);
 assert.equal(buildCommercialCashout(account,{...payout,currency:'USD'}),null);
 console.log('Commercial ledger: attribution, recurring receipts, overrides, installments, currency isolation, partial payout and idempotency passed.');
@@ -38,12 +38,10 @@ assert.equal(commercialLedger(account,[paidSource,receipt],[client])[0].availabl
 assert.equal(commercialLedger(account,[{...paidSource,paymentMethod:"stripe"}],[client]).length,0);
 assert.throws(()=>prepareCommercialWithdrawal(account,[assigned],[client],{id:"bad_date",amount:1,currency:"EUR",method:"cash",date:"2026-02-31"}));
 
-const referralPayout=prepareCommercialWithdrawal(account,[],[referred],{id:'referral_payout',amount:3.33,currency:'EUR',method:'cash',date:'2026-11-28'});
-assert.equal(referralPayout.financeAmount,0);
-assert.equal(buildCommercialCashout(account,referralPayout),null);
+assert.throws(()=>prepareCommercialWithdrawal(account,[],[referred],{id:'referral_payout',amount:3.33,currency:'EUR',method:'cash',date:'2026-11-28'}),/saldo/);
 const mixedPayout=prepareCommercialWithdrawal(account,[assigned],[referred],{id:'mixed_payout',amount:10,currency:'EUR',method:'cash',date:'2026-11-28'});
-assert.equal(mixedPayout.financeAmount,6.67);
-assert.equal(buildCommercialCashout(account,mixedPayout)?.amount,6.67);
+assert.equal(buildCommercialCashout(account,mixedPayout)?.amount,10);
+assert.equal(buildCommercialCashout(account,{...mixedPayout,financeAmount:6.67})?.amount,10);
 
 const {db}=await import('../src/supabaseClient');
 const encoded=db.serializeContactMetadata({...referred,status:'Client',hostingCredentials:'Existing credentials preserved'} as ClientContact);
@@ -62,7 +60,12 @@ const historicalAmounts=[75.6,75.6,75.6,82.5,47.5,.2,75.6,82.5,47.5,49,97,16.5,1
 const reconciled:ComercialAccount={...account,commissionEntries:historicalAmounts.map((amount,i)=>({id:`history_${i}`,amount,currency:'EUR',date:'2026-11-01',description:'Historical commission',kind:'sale',status:'earned'})),payouts:[{...payout,amount:357,historical:true}]};
 const thirdParty={...client,isReferred:true,referralAgreements:[470,570].map((amount,i)=>({id:`third_${i}`,concept:'External service',partner:'Test partner',amount,currency:'EUR' as const,frequency:'once' as const,startDate:'2026-11-01',paidDates:['2026-11-01'],altheraPercentage:0,commercialPercentage:10,active:true}))};
 const reconciledBalance=commercialLedger(reconciled,[],[thirdParty],new Date(2026,10,30))[0];
-assert.equal(reconciledBalance.earned,939.1);
+assert.equal(reconciledBalance.earned,835.1);
 assert.equal(reconciledBalance.paid,357);
-assert.equal(reconciledBalance.available,582.1);
+assert.equal(reconciledBalance.available,478.1);
 assert.equal(reconciledBalance.entries.filter(e=>e.kind==='referral').reduce((s,e)=>s+e.amount,0),104);
+
+const afterWithdrawal=commercialLedger({...reconciled,payouts:[...reconciled.payouts!,{...payout,id:'new_cashout',amount:300}]},[],[thirdParty],new Date(2026,10,30))[0];
+assert.equal(afterWithdrawal.available,178.1);
+assert.equal(afterWithdrawal.paid,657);
+assert.deepEqual(afterWithdrawal.entries.filter(e=>e.kind==='referral'),reconciledBalance.entries.filter(e=>e.kind==='referral'));

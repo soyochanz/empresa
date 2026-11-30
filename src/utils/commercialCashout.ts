@@ -8,8 +8,7 @@ export function buildCommercialCashout(account: Pick<ComercialAccount, 'id' | 'n
  if (payout.historical || (payout.currency && payout.currency !== 'EUR')) return null;
  if (payout.status !== 'completed' || payout.paymentMethod === 'stripe' || payout.stripeTransferId?.startsWith('tr_')) return null;
  if (payout.paymentMethod !== 'cash' && payout.paymentMethod !== 'transfer') return null;
- const amount = Math.round(Number(payout.financeAmount ?? payout.amount) * 100) / 100;
- if(amount===0&&payout.financeAmount===0)return null;
+ const amount = Math.round(Number(payout.amount) * 100) / 100;
  if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(Date.parse(payout.date))) throw new Error(`Cashout inválido: ${payout.id}`);
  return {
   id: `tx_commercial_payout_${account.id}_${payout.id}`,
