@@ -8,7 +8,7 @@ import { addonCheckout, addonSubscriptions } from './webOfferAddons';
 import { getWebOfferAddon, webOfferAddons } from '../src/utils/webOfferAddons';
 import { buildOfferContract, acceptedContract, committedMonths, offerTerms } from './webOfferContract';
 
-type Dependencies = { db: SupabaseClient; stripe: () => Stripe; admin: express.RequestHandler; origin: string };
+type Dependencies = { db: SupabaseClient; stripe: () => Stripe; stripeForSubscription?: (id:string) => Promise<Stripe>; admin: express.RequestHandler; origin: string };
 const OFFER_TERMS = webOfferPlans.map(p => offerTerms(p.id)).join(' ');
 const BUCKET = 'web-offer-assets';
 const text = (value: unknown, max = 200) => typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -28,7 +28,7 @@ export function decodeImage(asset: any) {
   if (!valid) throw fail('El contenido del archivo no coincide con una imagen válida.');
   return { bytes, mime: `image/${match[1]}`, extension: match[1], name: text(asset.name, 100) };
 }
-export function registerWebOffers(app: express.Express, { db, stripe, admin, origin }: Dependencies) {
+export function registerWebOffers(app: express.Express, { db, stripe, stripeForSubscription, admin, origin }: Dependencies) {
   const router = express.Router();
   router.use(express.json({ limit: '12mb' }));
   router.use((_req, res, next) => { res.setHeader('Cache-Control', 'private, no-store'); next(); });
@@ -223,7 +223,7 @@ export function registerWebOffers(app: express.Express, { db, stripe, admin, ori
       const {stripe_customer_id,stripe_subscription_id,approved_terms,...safe}=row;return {...safe,contract:acceptedContract(row),minimumMonths:committedMonths(row),invoices,subscription,extras};
     }));res.json(projects);
   }));
-  router.post('/account/:id/billing',customerAuth,run(async(req,res)=>{const row=await owned(req.params.id,res.locals.customerEmail);if(!row.stripe_customer_id)throw fail('Todavía no tienes pagos para gestionar.');const s=stripe(); let canCancel=false; if(row.stripe_subscription_id){const sub=await s.subscriptions.retrieve(row.stripe_subscription_id);const end=new Date(sub.start_date*1000);const day=end.getUTCDate();end.setUTCDate(1);end.setUTCMonth(end.getUTCMonth()+committedMonths(row));const last=new Date(Date.UTC(end.getUTCFullYear(),end.getUTCMonth()+1,0)).getUTCDate();end.setUTCDate(Math.min(day,last));canCancel=Date.now()>=end.getTime();} const config=await s.billingPortal.configurations.create({business_profile:{headline:'Althera · Tu suscripción web'},features:{customer_update:{enabled:true,allowed_updates:['email','address','tax_id']},invoice_history:{enabled:true},payment_method_update:{enabled:true},subscription_cancel:{enabled:canCancel,mode:'at_period_end'}}},{idempotencyKey:`web-portal-config-v1-${canCancel}`});const session=await s.billingPortal.sessions.create({customer:row.stripe_customer_id,configuration:config.id,return_url:`${origin}/business/account`});res.json({url:session.url});}));
+  router.post('/account/:id/billing',customerAuth,run(async(req,res)=>{const row=await owned(req.params.id,res.locals.customerEmail);if(!row.stripe_customer_id)throw fail('Todavía no tienes pagos para gestionar.');const s=row.stripe_subscription_id && stripeForSubscription ? await stripeForSubscription(row.stripe_subscription_id) : stripe(); let canCancel=false; if(row.stripe_subscription_id){const sub=await s.subscriptions.retrieve(row.stripe_subscription_id);const end=new Date(sub.start_date*1000);const day=end.getUTCDate();end.setUTCDate(1);end.setUTCMonth(end.getUTCMonth()+committedMonths(row));const last=new Date(Date.UTC(end.getUTCFullYear(),end.getUTCMonth()+1,0)).getUTCDate();end.setUTCDate(Math.min(day,last));canCancel=Date.now()>=end.getTime();} const config=await s.billingPortal.configurations.create({business_profile:{headline:'Althera · Tu suscripción web'},features:{customer_update:{enabled:true,allowed_updates:['email','address','tax_id']},invoice_history:{enabled:true},payment_method_update:{enabled:true},subscription_cancel:{enabled:canCancel,mode:'at_period_end'}}},{idempotencyKey:`web-portal-config-v1-${canCancel}`});const session=await s.billingPortal.sessions.create({customer:row.stripe_customer_id,configuration:config.id,return_url:`${origin}/business/account`});res.json({url:session.url});}));
   router.get('/account/tickets',customerAuth,run(async(_req,res)=>res.json(await checked(db.from('web_offer_tickets').select('*').eq('email',res.locals.customerEmail).order('created_at',{ascending:false})))));
   router.post('/account/tickets',customerAuth,rate,run(async(req,res)=>{await owned(text(req.body.projectId),res.locals.customerEmail);const subject=text(req.body.subject);const message=text(req.body.message,5000);if(subject.length<3||message.length<15)throw fail('Indica el asunto y describe cómo podemos ayudarte.');await checked(db.from('web_offer_tickets').insert({request_id:req.body.projectId,email:res.locals.customerEmail,subject,message}));res.status(201).json({ok:true});}));
   router.get('/admin/tickets',admin,run(async(_req,res)=>res.json(await checked(db.from('web_offer_tickets').select('*').order('created_at',{ascending:false}).limit(500)))));

@@ -1,3 +1,4 @@
+import {stripeAccounts, stripeDashboard} from './api/stripeAccounts';
 import { registerManualReceiptInvoices } from './api/manualReceiptInvoices';
 import { DEFAULT_INVOICE_ISSUER } from './src/utils/invoiceIssuer';
 import {registerFinanceIcons} from './api/financeIcons';
@@ -173,7 +174,7 @@ app.use((req, _res, next) => {
 });
 
 // Lazy Stripe initialization to prevent crashes on startup if secret key is missing
-let stripeInstance: Stripe | null = null;
+
 // Primer cobro real confirmado por el usuario: 31/07/2026 14:08:53 en Dubái (UTC+4).
 // Los cargos anteriores permanecen en Stripe, pero no cuentan en Finanzas porque eran pruebas.
 const STRIPE_FINANCE_TRACKING_START_AT = "2026-07-31T10:08:53.000Z";
@@ -181,14 +182,13 @@ const STRIPE_FINANCE_TRACKING_START_UNIX = Math.floor(new Date(STRIPE_FINANCE_TR
 const STRIPE_PAYOUT_TRACKING_START_UNIX = Math.floor(new Date("2026-08-30T13:05:07.971Z").getTime() / 1000);
 
 function getStripe(): Stripe {
-  const key = process.env.STRIPE_SECRET_KEY;
-  if (!key) {
-    throw new Error("STRIPE_SECRET_KEY is missing. Please set it in your environment variables via settings.");
-  }
-  if (!stripeInstance) {
-    stripeInstance = new Stripe(key);
-  }
-  return stripeInstance;
+  return stripeAccounts().client;
+}
+
+function getLegacyStripe(): Stripe {
+  const legacy = stripeAccounts().accounts.find(a => a.id === 'acct_1PBeU1RoCyq5J2Nt');
+  if (!legacy) throw new Error('La cuenta española no está configurada.');
+  return legacy.client;
 }
 
 async function syncPaidStripePayoutToRevolut(payout: Stripe.Payout): Promise<boolean> {
@@ -1082,18 +1082,20 @@ async function markStripeCheckoutSessionAsFailed(session: Stripe.Checkout.Sessio
   return { updated: targetTx.status !== "failed", txId: pendingTxId };
 }
 
-const webOffers = registerWebOffers(app, { db: supabaseAdmin, stripe: getStripe, admin: requireAdminAuth, origin: "https://altherasolutions.com" });
+const webOffers = registerWebOffers(app, { db: supabaseAdmin, stripe: getStripe, stripeForSubscription: async (id: string) => (await stripeAccounts().owner("subscriptions", id)).client, admin: requireAdminAuth, origin: "https://altherasolutions.com" });
 
 app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), async (req, res) => {
   try {
-    const stripe = getStripe();
-    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    const registry = stripeAccounts();
     const signature = req.headers["stripe-signature"] as string | undefined;
     let event: Stripe.Event;
 
-    if (!webhookSecret) return res.status(503).json({error:"Webhook no configurado."});
+    if (!registry.accounts.some(a => a.webhookSecret)) return res.status(503).json({error:"Webhook no configurado."});
     if (!signature) return res.status(400).json({error:"Missing Stripe signature"});
-    event = stripe.webhooks.constructEvent(req.body, signature, webhookSecret);
+    const verified = registry.verify(req.body, signature);
+    event = verified.event;
+    await registry.run(verified.account, async () => {
+    const stripe = getStripe();
 
     await queuePaymentAlert(supabaseAdmin, event, stripe);
 
@@ -1145,12 +1147,13 @@ app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), async
       console.warn(`Processed Stripe ${event.type} webhook:`, result);
     }
 
-    if (event.type === "payout.paid") {
+    if (event.type === "payout.paid" && verified.account.id === "acct_1PBeU1RoCyq5J2Nt") {
       const synced = await syncPaidStripePayoutToRevolut(event.data.object as Stripe.Payout);
       console.log("Processed Stripe payout.paid webhook:", { payoutId: event.data.object.id, synced });
     }
 
     res.json({ received: true });
+    });
   } catch (error: any) {
     console.error("Error handling Stripe webhook:", error);
     res.status(400).json({ error: error?.message || "Webhook error" });
@@ -1363,7 +1366,8 @@ app.get("/p/:shortCode", async (req, res) => {
 // Check if Stripe is configured
 app.get("/api/stripe/config", (req, res) => {
   res.json({
-    hasKey: !!process.env.STRIPE_SECRET_KEY,
+    hasKey: !!process.env.STRIPE_SECRET_KEY || !!(process.env.STRIPE_UAE_ENABLED === 'true' && process.env.STRIPE_UAE_SECRET_KEY),
+    primaryAccount: process.env.STRIPE_UAE_ENABLED === 'true' && process.env.STRIPE_UAE_SECRET_KEY ? 'AE' : 'ES',
   });
 });
 
@@ -1483,7 +1487,7 @@ app.get("/api/stripe/balance", requireAdminAuth, async (_req, res) => {
       stripe.payouts.list({ limit: 10 }),
       stripe.balanceTransactions.list({ limit: 10 }),
     ]);
-    await Promise.all(payouts.data.map(syncPaidStripePayoutToRevolut));
+    if (stripeAccounts().primary.id === "acct_1PBeU1RoCyq5J2Nt") await Promise.all(payouts.data.map(syncPaidStripePayoutToRevolut));
     const normalizeAmounts = (items: Stripe.Balance.Available[] | Stripe.Balance.Pending[]) =>
       items.map(item => ({
         amount: Number(item.amount || 0) / 100,
@@ -1748,7 +1752,7 @@ app.get("/api/stripe/finance-overview", requireAdminAuth, async (_req, res) => {
         lastPaidAt: lastPaidInvoice
           ? new Date(Number(lastPaidInvoice.status_transitions?.paid_at || lastPaidInvoice.created) * 1000).toISOString()
           : null,
-        dashboardUrl: `https://dashboard.stripe.com${subscription.livemode ? "" : "/test"}/subscriptions/${subscription.id}`,
+        dashboardUrl: stripeDashboard(subscription, "subscriptions"),
       };
     });
 
@@ -1789,7 +1793,7 @@ app.get("/api/stripe/finance-overview", requireAdminAuth, async (_req, res) => {
           paidAt: new Date(charge.created * 1000).toISOString(),
           status: charge.refunded ? "refunded" : charge.amount_refunded ? "partially_refunded" : "paid",
           receiptUrl: charge.receipt_url || "",
-          dashboardUrl: `https://dashboard.stripe.com${charge.livemode ? "" : "/test"}/payments/${paymentIntentId || charge.id}`,
+          dashboardUrl: stripeDashboard(charge, "payments", paymentIntentId || charge.id),
         };
       });
 
@@ -1818,7 +1822,7 @@ app.get("/api/stripe/finance-overview", requireAdminAuth, async (_req, res) => {
         transactionId: latestByInvoice.get(invoice.id)?.transactionId,
         processing: invoice.status !== 'paid' && latestByInvoice.get(invoice.id)?.status === 'pending',
         status: invoice.status === "paid" ? "paid" : latestByInvoice.get(invoice.id)?.status === 'failed' ? "failed" : "pending",
-        url: `https://dashboard.stripe.com${invoice.livemode ? "" : "/test"}/invoices/${invoice.id}`,
+        url: stripeDashboard(invoice, "invoices"),
       })),
       standaloneActivity: charges.flatMap((charge,index) => {
         const detail = details[index];
@@ -1832,7 +1836,7 @@ app.get("/api/stripe/finance-overview", requireAdminAuth, async (_req, res) => {
           amount:charge.amount/100,currency:charge.currency,date:new Date(charge.created*1000).toISOString(),
           method:detail.method,processing:detail.status==='pending',
           status:detail.status==='pending'?'pending':detail.status==='failed'?'failed':'paid',
-          url:`https://dashboard.stripe.com${charge.livemode?'':'/test'}/payments/${detail.intentId||detail.chargeId}` }];
+          url:stripeDashboard(charge, 'payments', detail.intentId||detail.chargeId) }];
       }),
       totals: {
         activeSubscriptions: recurringMembershipSubscriptions.length,
@@ -1969,7 +1973,6 @@ app.post(
     }
 
     const sessionConfig: Stripe.Checkout.SessionCreateParams = {
-      payment_method_types: ["card", "sepa_debit"],
       line_items: [lineItem],
       mode: isSubscription ? "subscription" : "payment",
       customer_email: clientEmail,
@@ -2122,7 +2125,7 @@ app.post("/api/stripe/create-portal-session", requireAdminAuth, async (req, res)
       return res.status(400).json({ error: "stripeCustomerId is required" });
     }
 
-    const stripe = getStripe();
+    const stripe = (await stripeAccounts().billingAccount(stripeCustomerId)).client;
     const appUrl = getAppUrl(req);
 
     const session = await stripe.billingPortal.sessions.create({
@@ -2198,7 +2201,7 @@ app.post("/api/stripe/customer-overview", requireAdminAuth, async (req, res) => 
       currency: sub.currency,
       interval: sub.items?.data?.[0]?.price?.recurring?.interval || null,
       productName: sub.items?.data?.[0]?.price?.nickname || sub.description || null,
-      dashboardUrl: `https://dashboard.stripe.com/subscriptions/${sub.id}`,
+      dashboardUrl: stripeDashboard(sub, "subscriptions"),
     }));
 
     const normalizedInvoices = invoices.data.map((invoice: any) => ({
@@ -2215,7 +2218,7 @@ app.post("/api/stripe/customer-overview", requireAdminAuth, async (req, res) => 
       hostedInvoiceUrl: invoice.hosted_invoice_url,
       invoicePdf: invoice.invoice_pdf,
       subscriptionId: typeof invoice.subscription === "string" ? invoice.subscription : invoice.subscription?.id || null,
-      dashboardUrl: `https://dashboard.stripe.com/invoices/${invoice.id}`,
+      dashboardUrl: stripeDashboard(invoice, "invoices"),
     }));
 
     const normalizedPayments = paymentIntents.data.map((payment: any) => ({
@@ -2228,7 +2231,7 @@ app.post("/api/stripe/customer-overview", requireAdminAuth, async (req, res) => 
       created: payment.created,
       description: payment.description,
       latestCharge: typeof payment.latest_charge === "string" ? payment.latest_charge : payment.latest_charge?.id || null,
-      dashboardUrl: `https://dashboard.stripe.com/payments/${payment.id}`,
+      dashboardUrl: stripeDashboard(payment, "payments"),
     }));
 
     const activeCustomer = customer as Stripe.Customer;
@@ -2319,7 +2322,7 @@ app.post("/api/stripe/create-connect-account", async (req, res) => {
       return res.status(400).json({ error: "comercialId and comercialEmail are required" });
     }
 
-    const stripe = getStripe();
+    const stripe = getLegacyStripe();
     const appUrl = getAppUrl(req);
     const accountId = existingAccountId || (await stripe.accounts.create({
       type: "express",
@@ -2367,7 +2370,7 @@ app.post("/api/stripe/connect-account-status", async (req, res) => {
       return res.status(400).json({ error: "stripeConnectAccountId is required" });
     }
 
-    const stripe = getStripe();
+    const stripe = getLegacyStripe();
     const account = await stripe.accounts.retrieve(stripeConnectAccountId);
     res.json(formatStripeConnectAccount(account));
   } catch (error: any) {
@@ -2389,7 +2392,7 @@ app.post("/api/stripe/create-comercial-transfer", async (req, res) => {
       return res.status(400).json({ error: "amount must be a positive number" });
     }
 
-    const stripe = getStripe();
+    const stripe = getLegacyStripe();
     const account = await stripe.accounts.retrieve(stripeConnectAccountId);
     if (account.capabilities?.transfers !== "active") {
       return res.status(400).json({
@@ -2504,6 +2507,23 @@ async function startServer() {
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server listening on port ${PORT}`);
+
+    // Read-only deployment evidence; no customer data or credentials in logs.
+    void (async () => {
+      const registry = stripeAccounts();
+      for (const account of registry.accounts) {
+        const identity = await account.client.accounts.retrieve(account.id);
+        if (identity.id !== account.id) throw new Error('Stripe credential/account mismatch');
+        await Promise.all([
+          account.client.subscriptions.list({limit:1}),
+          account.client.invoices.list({limit:1}),
+          account.client.charges.list({limit:1}),
+          account.client.invoicePayments.list({limit:1}),
+          account.client.checkout.sessions.list({limit:1}),
+        ]);
+        console.log('Stripe account verified:', {id:identity.id,country:identity.country,chargesEnabled:identity.charges_enabled,primary:account===registry.primary,webhookConfigured:!!account.webhookSecret});
+      }
+    })().catch(error => console.error('Stripe configuration check failed:', {type:error?.type,code:error?.code,message:String(error?.message || 'Unknown error').replace(/(?:[sr]k_(?:live|test)|whsec)_[A-Za-z0-9]+/g,'[REDACTED]')}));
 
     // Webhooks are the primary path. This periodic reconciliation is a safety
     // net for transient delivery failures and keeps paid or failed recurring
