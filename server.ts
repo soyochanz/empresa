@@ -1594,9 +1594,10 @@ app.post("/api/stripe/invalidate-checkout-sessions", requireAdminAuth, async (re
   }
 });
 
-function paymentOrigin(...metadata: any[]): 'instaremoveai' | 'bites' | undefined {
+function paymentOrigin(...metadata: any[]): 'instaremoveai' | 'bites' | 'generateyourcv' | undefined {
  for (const m of metadata) {
   const app=String(m?.app || m?.application || m?.source || '').toLowerCase().replace(/[^a-z]/g,'');
+  if(app==='generateyourcv')return 'generateyourcv';
   if(app==='instaremoveai')return 'instaremoveai';
   if(app==='bites'||app==='bitesmenus')return 'bites';
  }
@@ -1707,6 +1708,7 @@ app.get("/api/stripe/finance-overview", requireAdminAuth, async (_req, res) => {
       return {
         id: subscription.id,
         origin: paymentOrigin(subscription.metadata),
+        packageName: subscription.metadata?.plan || subscription.metadata?.tier || firstItem?.price.nickname || undefined,
         clientId: subscription.metadata?.clientId || null,
         concept: subscription.metadata?.concept || firstItem?.price.nickname || "Suscripción Stripe",
         customerId: typeof subscription.customer === "string" ? subscription.customer : customer?.id || "",
@@ -1811,6 +1813,7 @@ app.get("/api/stripe/finance-overview", requireAdminAuth, async (_req, res) => {
         scheduledDate: invoice.lines?.data?.[0]?.period?.start ? new Date(invoice.lines.data[0].period.start*1000).toISOString().slice(0,10) : undefined,
         subscriptionId: getStripeInvoiceSubscriptionId(invoice),
         origin: paymentOrigin(invoice.metadata, (invoice as any).parent?.subscription_details?.metadata, (invoice as any).subscription_details?.metadata, subscriptions.find(s=>s.id===getStripeInvoiceSubscriptionId(invoice))?.metadata),
+        packageName: invoice.metadata?.plan || invoice.metadata?.tier || (invoice as any).parent?.subscription_details?.metadata?.plan,
         clientId: invoice.metadata?.clientId || (invoice as any).parent?.subscription_details?.metadata?.clientId || (invoice as any).subscription_details?.metadata?.clientId || null,
         customerName: invoice.customer_name || "Cliente Stripe",
         customerEmail: invoice.customer_email || "",
@@ -1829,7 +1832,7 @@ app.get("/api/stripe/finance-overview", requireAdminAuth, async (_req, res) => {
         if(detail.invoiceId) return [];
         const customer = typeof charge.customer === 'object' && charge.customer && 'name' in charge.customer ? charge.customer : null;
         const session = sessionByPayment.get(detail.intentId);
-        return [{id:detail.chargeId,paymentId:detail.intentId,origin:paymentOrigin(session?.metadata,charge.metadata),transactionId:detail.transactionId,clientId:session?.metadata?.clientId,
+        return [{id:detail.chargeId,paymentId:detail.intentId,origin:paymentOrigin(session?.metadata,charge.metadata),packageName:session?.metadata?.plan || session?.metadata?.tier || charge.metadata?.plan,transactionId:detail.transactionId,clientId:session?.metadata?.clientId,
           customerName:customer?.name || charge.billing_details?.name || 'Cliente Stripe',
           customerEmail:customer?.email || charge.billing_details?.email,
           description:session?.metadata?.concept || charge.description || 'Cobro Stripe',

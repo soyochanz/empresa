@@ -3,8 +3,8 @@ import {stripeMethodLabel} from './stripePaymentDetails';
 import type { FinanceTransaction, ClientContact } from '../types';
 import { findRecurringOccurrence, getFinanceRecurrenceDate, isFinanceRecurrenceOccurrenceAllowed, toFinanceDateKey } from './financeRecurrence';
 import { getStripeForecastOccurrences, type ForecastSubscription } from './stripeForecast';
-export interface ScheduledPayment { id:string; direction?:'income'|'expense'; paymentId?:string; recurring?:boolean; discountApplied?:boolean; scheduledDate?:string; origin?:'instaremoveai'|'bites'; excluded?:boolean; invoiceId?:string; date:string; customer:string; description:string; amount:number; currency:string; source:'stripe'|'manual'; method:string; overdue:boolean; estimated:boolean; url?:string; awaitingActivation?:boolean; transactionId?:string; subscriptionId?:string; sessionId?:string; clientId?:string; period?:string; count?:number; paymentMethod?:string; person?:string; logo?:string; state?:'paid'|'failed'|'pending'; processing?:boolean; historical?:boolean; renewable?:boolean }
-export type PaymentPlan = ForecastSubscription & { nextInvoiceAmount?:number; discounts?:ForecastDiscount[]; estimatedAmount?:boolean; origin?:'instaremoveai'|'bites'; dashboardUrl?:string; stripePlanId?:string; billingType?:string; clientId?:string; concept?:string; customerEmail?:string };
+export interface ScheduledPayment { id:string; direction?:'income'|'expense'; paymentId?:string; recurring?:boolean; discountApplied?:boolean; scheduledDate?:string; origin?:'instaremoveai'|'bites'|'generateyourcv'; packageName?:string; excluded?:boolean; invoiceId?:string; date:string; customer:string; description:string; amount:number; currency:string; source:'stripe'|'manual'; method:string; overdue:boolean; estimated:boolean; url?:string; awaitingActivation?:boolean; transactionId?:string; subscriptionId?:string; sessionId?:string; clientId?:string; period?:string; count?:number; paymentMethod?:string; person?:string; logo?:string; state?:'paid'|'failed'|'pending'; processing?:boolean; historical?:boolean; renewable?:boolean }
+export type PaymentPlan = ForecastSubscription & { nextInvoiceAmount?:number; discounts?:ForecastDiscount[]; estimatedAmount?:boolean; origin?:'instaremoveai'|'bites'|'generateyourcv'; packageName?:string; dashboardUrl?:string; stripePlanId?:string; billingType?:string; clientId?:string; concept?:string; customerEmail?:string };
 function canRenewCheckout(tx: FinanceTransaction) {
  return tx.paymentMethod === 'stripe' && (tx.status === 'pending' || tx.status === 'failed') && Boolean(tx.stripeCheckoutSessionId) && !tx.stripeInvoiceId;
 }
@@ -38,7 +38,7 @@ export function buildPaymentSchedule(transactions:FinanceTransaction[],plans:Pay
    const paid=transactions.some(t=>t.type===direction&&!t.isRecurring&&t.status==='paid'&&(t.stripePlanId===plan.id||!!plan.stripePlanId&&t.stripePlanId===plan.stripePlanId)&&(t.recurrenceScheduledDate||t.date).slice(0,10)===key);if(paid)continue;
    const next=plan.nextPaymentAt?.slice(0,10)===key;
    const effectiveAmount=next&&plan.nextInvoiceAmount!=null?plan.nextInvoiceAmount:discountedForecastAmount(plan.amount,plan.discounts||[],key+'T12:00:00');
-   result.push({recurring:true,discountApplied:effectiveAmount<plan.amount,id:`stripe:${plan.id}:${key}`,origin:plan.origin,subscriptionId:plan.id,clientId:plan.clientId||transactions.find(t=>!!plan.stripePlanId&&t.stripePlanId===plan.stripePlanId)?.clientId,period:plan.interval==="year"?"yearly":"monthly",count:plan.paymentLimit?Math.max(1,plan.paymentLimit-plan.paymentCount):undefined,paymentMethod:"stripe",date:key,customer:plan.customerName,description:plan.concept||(plan.billingType==='installment'?'Cuota Stripe':'Suscripción Stripe'),amount:effectiveAmount,currency:plan.currency.toUpperCase(),source:'stripe',method:'Stripe automático',overdue:key<now,estimated:!!plan.estimatedAmount||!plan.nextPaymentAt||key!==toFinanceDateKey(new Date(plan.nextPaymentAt)),url:plan.dashboardUrl});
+   result.push({recurring:true,discountApplied:effectiveAmount<plan.amount,id:`stripe:${plan.id}:${key}`,origin:plan.origin,packageName:plan.packageName,subscriptionId:plan.id,clientId:plan.clientId||transactions.find(t=>!!plan.stripePlanId&&t.stripePlanId===plan.stripePlanId)?.clientId,period:plan.interval==="year"?"yearly":"monthly",count:plan.paymentLimit?Math.max(1,plan.paymentLimit-plan.paymentCount):undefined,paymentMethod:"stripe",date:key,customer:plan.customerName,description:plan.concept||(plan.billingType==='installment'?'Cuota Stripe':'Suscripción Stripe'),amount:effectiveAmount,currency:plan.currency.toUpperCase(),source:'stripe',method:'Stripe automático',overdue:key<now,estimated:!!plan.estimatedAmount||!plan.nextPaymentAt||key!==toFinanceDateKey(new Date(plan.nextPaymentAt)),url:plan.dashboardUrl});
   }
  }
  for(const p of result){
@@ -57,14 +57,14 @@ export function resolvePaymentClient(contacts:ClientContact[],id?:string,email?:
  const matches=email?contacts.filter(c=>c.email?.trim().toLowerCase()===email.trim().toLowerCase()):[];
  return matches.length===1?matches[0]:undefined;
 }
-export interface AgendaInvoice {id:string;paymentId?:string;scheduledDate?:string;origin?:'instaremoveai'|'bites';method?:string;processing?:boolean;transactionId?:string;subscriptionId?:string;clientId?:string;customerName:string;customerEmail?:string;description:string;date:string;amount:number;currency:string;status:'paid'|'failed'|'pending';url?:string}
+export interface AgendaInvoice {id:string;paymentId?:string;scheduledDate?:string;origin?:'instaremoveai'|'bites'|'generateyourcv'; packageName?:string;method?:string;processing?:boolean;transactionId?:string;subscriptionId?:string;clientId?:string;customerName:string;customerEmail?:string;description:string;date:string;amount:number;currency:string;status:'paid'|'failed'|'pending';url?:string}
 export function buildMonthlyPaymentActivity(transactions:FinanceTransaction[],invoices:AgendaInvoice[],contacts:ClientContact[],plans:PaymentPlan[],today=new Date(),allHistory=false,direction:'income'|'expense'='income'):ScheduledPayment[]{
  const now=toFinanceDateKey(today),month=now.slice(0,7),result:ScheduledPayment[]=[];
  for(const invoice of direction==='income'?invoices:[]){
   const date=toFinanceDateKey(new Date(invoice.date));if((!allHistory&&((date.slice(0,7)!==month&&!invoice.processing)||date>now))||invoice.amount<0)continue;
   const plan=plans.find(p=>p.id===invoice.subscriptionId);
   const client=resolvePaymentClient(contacts,invoice.clientId||plan?.clientId,invoice.customerEmail||plan?.customerEmail);
-  result.push({id:`invoice:${invoice.id}`,direction,paymentId:invoice.paymentId,scheduledDate:invoice.scheduledDate,recurring:!!invoice.subscriptionId,period:plan?.interval==='year'?'yearly':plan?.interval==='week'?'weekly':'monthly',invoiceId:invoice.id,origin:invoice.origin||plan?.origin,subscriptionId:invoice.subscriptionId,date,customer:client?.company||client?.name||invoice.customerName,person:client?.name||invoice.customerName,logo:client?.avatarUrl,clientId:client?.id,description:invoice.description,amount:invoice.amount,currency:invoice.currency.toUpperCase(),source:'stripe',method:stripeMethodLabel(invoice.method),transactionId:invoice.transactionId,processing:invoice.processing,overdue:!invoice.processing&&invoice.status!=='paid'&&date<now,estimated:false,state:invoice.status,historical:true,url:invoice.url});
+  result.push({id:`invoice:${invoice.id}`,direction,paymentId:invoice.paymentId,scheduledDate:invoice.scheduledDate,recurring:!!invoice.subscriptionId,period:plan?.interval==='year'?'yearly':plan?.interval==='week'?'weekly':'monthly',invoiceId:invoice.id,origin:invoice.origin||plan?.origin,packageName:invoice.packageName||plan?.packageName,subscriptionId:invoice.subscriptionId,date,customer:client?.company||client?.name||invoice.customerName,person:client?.name||invoice.customerName,logo:client?.avatarUrl,clientId:client?.id,description:invoice.description,amount:invoice.amount,currency:invoice.currency.toUpperCase(),source:'stripe',method:stripeMethodLabel(invoice.method),transactionId:invoice.transactionId,processing:invoice.processing,overdue:!invoice.processing&&invoice.status!=='paid'&&date<now,estimated:false,state:invoice.status,historical:true,url:invoice.url});
  }
  for(const tx of transactions){
   if(direction==='income'&&isNonCustomerIncome(tx))continue;
@@ -84,6 +84,7 @@ export function buildMonthlyPaymentActivity(transactions:FinanceTransaction[],in
 
 export function transactionOrigin(tx?:FinanceTransaction):ScheduledPayment['origin'] {
  if (/^instaremoveai$/i.test(tx?.category||'') || /^instaremoveai ·/i.test(tx?.description||'')) return 'instaremoveai';
+ if (/generate[\s_-]*your[\s_-]*cv/i.test(`${tx?.category||''} ${tx?.description||''}`)) return 'generateyourcv';
  if (/^bites$/i.test(tx?.category||'') || /^bites ·/i.test(tx?.description||'')) return 'bites';
 }
 export function paymentKey(p:ScheduledPayment):string {
@@ -111,7 +112,7 @@ export function groupPayments(rows:ScheduledPayment[]){
  for(const p of rows){
   const key=p.origin||p.clientId||p.customer.trim().toLowerCase();
   let group=groups.get(key);
-  if(!group){group={id:key,name:p.origin==='instaremoveai'?'InstaremoveAI':p.origin==='bites'?'Bites':p.customer,logo:p.logo,origin:p.origin,payments:[]};groups.set(key,group);}
+  if(!group){group={id:key,name:p.origin==='instaremoveai'?'InstaremoveAI':p.origin==='bites'?'Bites':p.origin==='generateyourcv'?'GenerateYourCV':p.customer,logo:p.logo,origin:p.origin,payments:[]};groups.set(key,group);}
   group.payments.push(p);
  }
  return [...groups.values()].sort((a,b)=>a.name.localeCompare(b.name));
