@@ -1,3 +1,5 @@
+import {CURRENCIES,convertCurrency} from '../utils/currency';
+import {useExchangeRates} from '../utils/useExchangeRates';
 import {commercialLedger,minor} from '../utils/commercialLedger';
 import CommercialAssignment from './CommercialAssignment';
 import CommercialPayments from './CommercialPayments';
@@ -599,6 +601,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
    clientName: matchedContact?.name || 'Cliente Recurrente',
    clientEmail: matchedContact?.email || 'cliente@recurrente.com',
    amount: item.amount.toString(),
+   currency: item.currency || 'EUR',
    interval: (item.recurrencePeriod as any) === 'weekly' || (item.recurrencePeriod as any) === 'semanal' ? 'week' : 'month',
    pendingTxId: item.id,
    stripePlanId: item.stripePlanId || `recurring_${item.id}`,
@@ -679,6 +682,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
    clientName: client.name,
    clientEmail: client.email,
    amount: stripeGenAmount,
+   currency: client.currency || 'EUR',
    interval: stripeGenInterval,
   }),
   });
@@ -823,6 +827,10 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  }>>({});
 
  // Transactions local state
+ const {rates:exchangeRates,error:exchangeError}=useExchangeRates();
+ const [reportCurrency,setReportCurrency]=useState('EUR');
+ const euroValue=(item:{amount:number;currency?:string})=>convertCurrency(item.amount,(item.currency||'EUR').toUpperCase(),'EUR',exchangeRates)??NaN;
+ const reportMoney=(amount:number)=>{const value=convertCurrency(amount,'EUR',reportCurrency,exchangeRates);return value===null||!Number.isFinite(value)?'Cambio no disponible':new Intl.NumberFormat('es-ES',{style:'currency',currency:reportCurrency}).format(value);};
  const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
 
  const recurringLinkInspectionKey = transactions
@@ -1265,6 +1273,11 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      ? new Date(`${exportDate}T12:00:00`).toLocaleDateString('es-ES')
      : source === 'cash' ? 'Desde la base del 30/08/2026 · 15:05 (España peninsular)' : 'Todo el histórico';
 
+   for (let index=0;index<exportTransactions.length;index++) {
+    const original=exportTransactions[index];const converted=euroValue(original);
+    if(!Number.isFinite(converted))throw new Error('No se puede exportar un total sin el tipo de cambio. Inténtalo cuando esté disponible.');
+    exportTransactions[index]={...original,amount:converted,currency:'EUR',description:(original.currency&&original.currency!=='EUR')?`${original.description} · Original ${original.amount} ${original.currency}; cambio orientativo ${exchangeRates?.date.slice(0,10)}`:original.description};
+   }
    const totals = exportTotals(exportTransactions);
    const sourceLabel = exportSources[source];
    const periodSuffix = period === 'month' ? exportMonth : period === 'date' ? exportDate : 'historico';
@@ -1596,19 +1609,19 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
 
  const totalIncomes = valuedAnalyticsTransactions
  .filter(t => t.type === 'income' && t.status === 'paid')
- .reduce((sum, t) => sum + t.amount, 0);
+ .reduce((sum, t) => sum + euroValue(t), 0);
 
  const totalExpenses = valuedAnalyticsTransactions
  .filter(t => t.type === 'expense' && t.status === 'paid')
- .reduce((sum, t) => sum + t.amount, 0);
+ .reduce((sum, t) => sum + euroValue(t), 0);
 
  // Reconciled entries replace their original receipts; partner referral amounts remain outside financial totals.
  const calculateAccruedCommercialCommissions = (
   _paidTransactions: FinanceTransaction[],
   includeDate: (date: string) => boolean,
  ) => rankableComercialesList.reduce((sum, commercial) => {
-  const ledger=commercialLedger(commercial,transactions,contacts).find(b=>b.currency==='EUR');
-  return sum+(ledger?.entries||[]).filter(e=>e.status==='earned'&&e.kind!=='referral'&&includeDate(e.date)).reduce((total,e)=>total+minor(e.amount),0)/100;
+  const ledger=commercialLedger(commercial,transactions,contacts);
+  return sum+ledger.flatMap(b=>b.entries).filter(e=>e.status==='earned'&&e.kind!=='referral'&&includeDate(e.date)).reduce((total,e)=>total+Math.round(euroValue(e)*100),0)/100;
  },0);
  const commercialSalaries = calculateAccruedCommercialCommissions(
   valuedAnalyticsTransactions,
@@ -1620,28 +1633,28 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  );
  const extraCommissionsAccrued = comercialesList
  .flatMap(com => com.extraCommissions || [])
- .reduce((sum, extra) => sum + Number(extra.amount || 0), 0);
+ .reduce((sum, extra) => sum + euroValue(extra), 0);
 
  const netProfit = totalIncomes - totalExpenses - commercialSalaries;
 
  // Cálculo de Saldos Consolidado y Pendiente según requerimiento
  const consolidatedIncomes = analyticsTransactions
  .filter(t => t.type === 'income' && t.status === 'paid' && !isInternalBalanceTransfer(t))
- .reduce((sum, t) => sum + t.amount, 0);
+ .reduce((sum, t) => sum + euroValue(t), 0);
 
  const consolidatedExpenses = analyticsTransactions
  .filter(t => t.type === 'expense' && t.status === 'paid')
- .reduce((sum, t) => sum + t.amount, 0);
+ .reduce((sum, t) => sum + euroValue(t), 0);
 
  const periodCashMovements = analyticsTransactions.filter(transaction =>
   transaction.status === 'paid' && transaction.paymentMethod === 'cash'
  );
  const periodCashIncome = periodCashMovements
   .filter(transaction => transaction.type === 'income')
-  .reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0);
+  .reduce((sum, transaction) => sum + euroValue(transaction), 0);
  const periodCashExpenses = periodCashMovements
   .filter(transaction => transaction.type === 'expense')
-  .reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0);
+  .reduce((sum, transaction) => sum + euroValue(transaction), 0);
  const periodCashFlow = periodCashIncome - periodCashExpenses;
 
  const consolidatedBalance = consolidatedIncomes;
@@ -1653,10 +1666,10 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
    transaction.paymentAccount === 'revolut_pro' ||
    (!transaction.paymentAccount && (transaction.paymentMethod === 'transfer' || transaction.paymentMethod === 'card'))
   ))
-  .reduce((sum, transaction) => sum + transaction.amount, 0);
+  .reduce((sum, transaction) => sum + euroValue(transaction), 0);
  const revolutExpenses = balanceMovements
   .filter(transaction => transaction.type === 'expense' && transaction.paymentAccount === 'revolut_pro')
-  .reduce((sum, transaction) => sum + transaction.amount, 0);
+  .reduce((sum, transaction) => sum + euroValue(transaction), 0);
  const revolutBalance = REVOLUT_OPENING_BALANCE + revolutIncome - revolutExpenses;
  const revolutMovements = balanceMovements
   .filter(transaction => transaction.paymentAccount === 'revolut_pro' || (
@@ -1674,7 +1687,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   !isInternalBalanceTransfer(transaction) &&
   getFinanceDateKey(transaction.date).startsWith(OCTOBER_GOAL_MONTH)
  );
- const octoberRevenue = octoberPaidIncomeTransactions.reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0);
+ const octoberRevenue = octoberPaidIncomeTransactions.reduce((sum, transaction) => sum + euroValue(transaction), 0);
  const octoberRevenueBreakdown = octoberPaidIncomeTransactions.reduce<Record<IncomeServiceCategory, { amount: number; payments: number; concepts: Set<string> }>>((groups, transaction) => {
   const linkedInvoice = invoices.find(invoice =>
    invoice.id === transaction.invoiceId ||
@@ -1686,7 +1699,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
    ...(linkedInvoice?.items || []).map(item => item.description),
   ].join(' · ');
   const services = getIncomeServiceCategories(serviceContext);
-  const amountPerService = Number(transaction.amount || 0) / services.length;
+  const amountPerService = euroValue(transaction) / services.length;
   const concept = getTransactionDisplayConcept(transaction.description);
   services.forEach(service => {
    groups[service].amount += amountPerService;
@@ -1712,13 +1725,13 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  const octoberGoalProgress = Math.min(100, Math.round(octoberRevenue / OCTOBER_REVENUE_GOAL * 100));
  const octoberGoalRemaining = Math.max(0, OCTOBER_REVENUE_GOAL - octoberRevenue);
  const octoberGoalAchieved = octoberRevenue >= OCTOBER_REVENUE_GOAL;
- const stripeAvailableBalance = (stripeFunds?.available || []).reduce((sum, fund) => sum + Number(fund.amount || 0), 0);
+ const stripeAvailableBalance = (stripeFunds?.available || []).reduce((sum, fund) => sum + euroValue(fund), 0);
  const cashMovementsSinceOpening = nonRecurringTransactions.filter(transaction =>
   transaction.status === 'paid' &&
   transaction.paymentMethod === 'cash' && isCashAfterOpening(transaction)
  );
- const cashIncome = cashMovementsSinceOpening.filter(transaction => transaction.type === 'income').reduce((sum, transaction) => sum + transaction.amount, 0);
- const cashExpenses = cashMovementsSinceOpening.filter(transaction => transaction.type === 'expense').reduce((sum, transaction) => sum + transaction.amount, 0);
+ const cashIncome = cashMovementsSinceOpening.filter(transaction => transaction.type === 'income').reduce((sum, transaction) => sum + euroValue(transaction), 0);
+ const cashExpenses = cashMovementsSinceOpening.filter(transaction => transaction.type === 'expense').reduce((sum, transaction) => sum + euroValue(transaction), 0);
  const cashBalance = CASH_OPENING_BALANCE + cashIncome - cashExpenses;
  const recentCashMovements = [...cashMovementsSinceOpening]
   .sort((a, b) => {
@@ -1732,10 +1745,10 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  const completedStripeCommissionPayouts = rankableComercialesList
   .flatMap(commercial => commercial.payouts || [])
   .filter(payout => payout.status === 'completed' && payout.paymentMethod === 'stripe')
-  .reduce((sum, payout) => sum + Number(payout.amount || 0), 0);
+  .reduce((sum, payout) => sum + euroValue(payout), 0);
  const commissionExpenseAlreadyRecorded = balanceMovements
   .filter(transaction => transaction.type === 'expense' && /(?:comisi[oó]n|liquidaci[oó]n.*comercial|sueldo.*comercial)/i.test(`${transaction.category} ${transaction.description}`))
-  .reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0);
+  .reduce((sum, transaction) => sum + euroValue(transaction), 0);
  // Stripe payouts have already left Stripe's live available balance. Manual
  // payouts only count as reflected when an explicit finance expense exists.
  const commissionAlreadyReflectedInAccounts = Math.min(
@@ -1747,16 +1760,16 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
 
  const pendingIncomes = analyticsTransactions
  .filter(t => t.type === 'income' && t.status === 'pending')
- .reduce((sum, t) => sum + t.amount, 0);
+ .reduce((sum, t) => sum + euroValue(t), 0);
 
  const pendingExpenses = analyticsTransactions
  .filter(t => t.type === 'expense' && t.status === 'pending')
- .reduce((sum, t) => sum + t.amount, 0);
+ .reduce((sum, t) => sum + euroValue(t), 0);
 
  const pendingBalance = pendingIncomes - pendingExpenses;
  const expenseCategoryBreakdown = valuedAnalyticsTransactions
   .filter(transaction => transaction.type === 'expense' && transaction.status === 'paid')
-  .reduce<Record<string, number>>((groups, transaction) => ({ ...groups, [transaction.category]: (groups[transaction.category] || 0) + transaction.amount }), {});
+  .reduce<Record<string, number>>((groups, transaction) => ({ ...groups, [transaction.category]: (groups[transaction.category] || 0) + euroValue(transaction) }), {});
  const topExpenseCategories = (Object.entries(expenseCategoryBreakdown) as Array<[string, number]>).sort(([, a], [, b]) => b - a).slice(0, 6);
  const incomeServiceBreakdown = valuedAnalyticsTransactions
   .filter(transaction => transaction.type === 'income' && transaction.status === 'paid')
@@ -1768,7 +1781,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
     ...(linkedInvoice?.items || []).map(item => item.description),
    ].join(' · ');
    const services = getIncomeServiceCategories(serviceContext);
-   const amountPerService = Number(transaction.amount || 0) / services.length;
+   const amountPerService = euroValue(transaction) / services.length;
    services.forEach(service => { groups[service] += amountPerService; });
    return groups;
   }, { Web: 0, RRSS: 0, Bites: 0, IA: 0, Otros: 0 });
@@ -1778,8 +1791,8 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   month.setMonth(month.getMonth() - (5 - index));
   const monthKey = getMonthKey(month);
   const monthTransactions = ledgerTransactions.filter(transaction => transaction.status !== 'failed' && getFinanceDateKey(transaction.date).startsWith(monthKey));
-  const income = monthTransactions.filter(transaction => transaction.type === 'income').reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0);
-  const expense = monthTransactions.filter(transaction => transaction.type === 'expense').reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0);
+  const income = monthTransactions.filter(transaction => transaction.type === 'income').reduce((sum, transaction) => sum + euroValue(transaction), 0);
+  const expense = monthTransactions.filter(transaction => transaction.type === 'expense').reduce((sum, transaction) => sum + euroValue(transaction), 0);
   return {
    month: month.toLocaleDateString('es-ES', { month: 'short' }).replace('.', ''),
    income,
@@ -1906,6 +1919,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   : existingTransaction?.isInitialSale;
  const payload: FinanceTransaction = {
   ...existingTransaction,
+  currency: existingTransaction?.currency || selectedTransactionInvoice?.currency || invCurrency,
   id: isEditingTx && editingTxId ? editingTxId : 'tx_' + Date.now(),
   createdAt: existingTransaction?.createdAt || new Date().toISOString(),
   type: txType,
@@ -1974,6 +1988,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  setTxType(tx.type);
  setTxCategory(tx.category);
  setTxAmount(tx.amount.toString());
+ setInvCurrency(tx.currency||'EUR');
  setTxDate(tx.date);
  setTxDescription(tx.description);
  setTxIsRecurring(!!tx.isRecurring);
@@ -2020,6 +2035,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  setTxType('income');
  setTxCategory('Desarrollo');
  setTxAmount('');
+ setInvCurrency('EUR');
  setTxDate(new Date().toISOString().split('T')[0]);
  setTxDescription('');
  setTxIsRecurring(false);
@@ -2278,6 +2294,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
    status: isItemPending ? 'pending' : 'paid',
    invoiceId: invoiceId,
    clientId: invClientId || undefined,
+   currency: invCurrency,
    paymentMethod: item.paymentMethod || 'transfer',
    comercialId: editingInvoice?.comercialId,
    comercialEmail: editingInvoice?.comercialEmail,
@@ -3508,6 +3525,9 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
     </h2>
    </div>
    
+   <label>Divisa del resumen <select value={reportCurrency} onChange={e=>setReportCurrency(e.target.value)}>{CURRENCIES.map(c=><option key={c}>{c}</option>)}</select></label>
+   <small>Conversión orientativa{exchangeRates?` · ${exchangeRates.date.slice(0,10)}`:''} · <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">ExchangeRate-API</a></small>
+   {exchangeError&&<p role="alert">{exchangeError}</p>}
    {/* Sync status indicator */}
    {syncStatus === 'syncing' ? (
     <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[8px] font-mono font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 uppercase tracking-wide animate-pulse">
@@ -4138,7 +4158,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      <div><span className="text-[9px] font-black uppercase tracking-[.18em] text-cyan-300">Tesorería · Revolut Pro</span><h3 className="mt-1 text-sm font-bold text-white">Saldo actual</h3></div>
      <img src="/revolut-mark.png" alt="Revolut" className="revolut-brand-mark h-10 w-10 shrink-0 object-contain brightness-0 invert" />
     </div>
-    <strong className={`relative mt-5 block whitespace-nowrap text-3xl font-black ${revolutBalance >= 0 ? 'text-white' : 'text-rose-300'}`}>{revolutBalance.toLocaleString('es-ES', { minimumFractionDigits: 2 })} €</strong>
+    <strong className={`relative mt-5 block whitespace-nowrap text-3xl font-black ${revolutBalance >= 0 ? 'text-white' : 'text-rose-300'}`}>{reportMoney(revolutBalance)}</strong>
     <div className="relative mt-5 flex-1 border-t border-white/[0.08] pt-4">
      <div className="mb-2.5 flex items-center justify-between"><span className="text-[8px] font-black uppercase tracking-[.18em] text-slate-500">Últimos movimientos</span><span className="text-[8px] text-slate-600">Desde el saldo inicial</span></div>
      {revolutMovements.length === 0 ? (
@@ -4169,7 +4189,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      <div><span className="text-[9px] font-black uppercase tracking-[.18em] text-lime-300">Tesorería · Cash</span><h3 className="mt-1 text-sm font-bold text-white">Saldo total actual</h3></div>
      <Banknote className="finance-cash-brand-mark h-10 w-10 shrink-0 text-lime-300 stroke-[1.6]" aria-label="Cash" />
     </div>
-    <strong className={`relative mt-5 block whitespace-nowrap text-3xl font-black ${cashBalance >= 0 ? 'text-white' : 'text-rose-300'}`}>{cashBalance.toLocaleString('es-ES', { minimumFractionDigits: 2 })} €</strong>
+    <strong className={`relative mt-5 block whitespace-nowrap text-3xl font-black ${cashBalance >= 0 ? 'text-white' : 'text-rose-300'}`}>{reportMoney(cashBalance)}</strong>
     <div className="relative mt-5 flex-1 border-t border-white/[0.08] pt-4">
      <div className="mb-2.5 flex items-center justify-between"><span className="text-[8px] font-black uppercase tracking-[.18em] text-slate-500">Últimos movimientos de Cash</span><span className="text-[8px] text-slate-600">Desde el saldo inicial</span></div>
      {recentCashMovements.length === 0 ? (
@@ -4201,7 +4221,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
    </div>
    <div className="sm:text-right" aria-live="polite">
     <strong className={`block whitespace-nowrap text-3xl font-black ${grossCashBalance >= 0 ? 'text-white' : 'text-rose-300'}`}>
-     {stripeFunds ? grossCashBalance.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' }) : stripeFundsError ? 'No disponible' : 'Cargando…'}
+     {stripeFunds ? reportMoney(grossCashBalance) : stripeFundsError ? 'No disponible' : 'Cargando…'}
     </strong>
     {stripeFundsError && <p className="mt-1 text-xs text-amber-300">{stripeFunds ? 'Pendiente de actualizar el saldo de Stripe.' : 'No se pudo obtener el saldo de Stripe.'}</p>}
    </div>
@@ -4256,7 +4276,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
       <button type="button" aria-pressed={analyticsRange === 'month'} onClick={() => setAnalyticsRange('month')} className={`finance-analytics-range-button rounded-xl px-4 py-2 text-[9px] font-black uppercase tracking-wider transition ${analyticsRange === 'month' ? 'bg-cyan-400/15 text-cyan-200 shadow-sm' : 'text-slate-500 hover:text-slate-300'}`}>Este mes</button>
       <button type="button" aria-pressed={analyticsRange === 'all'} onClick={() => setAnalyticsRange('all')} className={`finance-analytics-range-button rounded-xl px-4 py-2 text-[9px] font-black uppercase tracking-wider transition ${analyticsRange === 'all' ? 'bg-cyan-400/15 text-cyan-200 shadow-sm' : 'text-slate-500 hover:text-slate-300'}`}>Todo</button>
      </div>
-     <div className="rounded-2xl border border-white/[0.07] bg-white/[0.025] px-4 py-2 text-right"><span className="text-[8px] font-black uppercase tracking-wider text-slate-500">Resultado operativo</span><strong className={`mt-0.5 block text-lg font-black ${netProfit >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{netProfit.toLocaleString('es-ES', { minimumFractionDigits: 2 })} €</strong></div>
+     <div className="rounded-2xl border border-white/[0.07] bg-white/[0.025] px-4 py-2 text-right"><span className="text-[8px] font-black uppercase tracking-wider text-slate-500">Resultado operativo</span><strong className={`mt-0.5 block text-lg font-black ${netProfit >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{reportMoney(netProfit)}</strong></div>
     </div>
    </div>
 
@@ -4272,7 +4292,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      { label: 'Gastos cobrados', value: consolidatedExpenses, note: 'Pagos ya liquidados', icon: CreditCard, accent: 'text-pink-300', glow: 'from-pink-400/[0.18]' },
     ]).map(metric => {
      const Icon = metric.icon;
-     return <article key={metric.label} className={`group relative overflow-hidden rounded-2xl border border-white/[0.065] bg-gradient-to-br ${metric.glow} via-white/[0.025] to-transparent p-4 transition hover:-translate-y-0.5 hover:border-white/[0.13]`}><div className="flex items-start justify-between gap-3"><div><span className="text-[8px] font-black uppercase tracking-[.18em] text-slate-500">{metric.label}</span><strong className={`mt-2 block whitespace-nowrap text-xl font-black tracking-tight ${metric.isCashFlow ? (metric.value >= 0 ? 'text-lime-300' : 'text-rose-300') : 'text-white'}`}>{metric.value.toLocaleString('es-ES', { minimumFractionDigits: 2 })} €</strong></div><span className="rounded-xl border border-white/[0.08] bg-black/20 p-2"><Icon className={`h-4 w-4 ${metric.accent}`} /></span></div>{metric.note && <p className={`mt-3 text-[9px] font-semibold ${metric.accent}`}>{metric.note}</p>}</article>;
+     return <article key={metric.label} className={`group relative overflow-hidden rounded-2xl border border-white/[0.065] bg-gradient-to-br ${metric.glow} via-white/[0.025] to-transparent p-4 transition hover:-translate-y-0.5 hover:border-white/[0.13]`}><div className="flex items-start justify-between gap-3"><div><span className="text-[8px] font-black uppercase tracking-[.18em] text-slate-500">{metric.label}</span><strong className={`mt-2 block whitespace-nowrap text-xl font-black tracking-tight ${metric.isCashFlow ? (metric.value >= 0 ? 'text-lime-300' : 'text-rose-300') : 'text-white'}`}>{reportMoney(metric.value)}</strong></div><span className="rounded-xl border border-white/[0.08] bg-black/20 p-2"><Icon className={`h-4 w-4 ${metric.accent}`} /></span></div>{metric.note && <p className={`mt-3 text-[9px] font-semibold ${metric.accent}`}>{metric.note}</p>}</article>;
     })}
     </div>
 
@@ -4649,7 +4669,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
            <p className="truncate text-xs font-bold text-white">{client?.company || client?.name || tx.description}</p>
            <p className="mt-1 truncate text-[9px] text-slate-500">{tx.description} · Vence {tx.date}</p>
           </div>
-          <span className="font-mono text-sm font-black text-amber-300">{tx.amount.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}</span>
+          <span className="font-mono text-sm font-black text-amber-300">{tx.amount.toLocaleString('es-ES', { style: 'currency', currency: tx.currency || 'EUR' })}</span>
           <button
            type="button"
            onClick={() => handleCreateInvoiceFromTransaction(tx)}
@@ -5359,9 +5379,9 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString().slice(0, 7);
   const monthTxs = ledgerTransactions.filter(tx => (tx.date || '').startsWith(currentMonth));
   const prevTxs = ledgerTransactions.filter(tx => (tx.date || '').startsWith(prev));
-  const monthIncome = monthTxs.filter(tx => tx.type === 'income').reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
-  const monthExpenses = monthTxs.filter(tx => tx.type === 'expense' && !isCommercialCashout(tx)).reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
-  const prevIncome = prevTxs.filter(tx => tx.type === 'income').reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+  const monthIncome = monthTxs.filter(tx => tx.type === 'income').reduce((sum, tx) => sum + euroValue(tx), 0);
+  const monthExpenses = monthTxs.filter(tx => tx.type === 'expense' && !isCommercialCashout(tx)).reduce((sum, tx) => sum + euroValue(tx), 0);
+  const prevIncome = prevTxs.filter(tx => tx.type === 'income').reduce((sum, tx) => sum + euroValue(tx), 0);
   const growth = prevIncome ? Math.round(((monthIncome - prevIncome) / prevIncome) * 100) : 100;
   const monthClients = contacts.filter(c => c.status === 'Client' && (c.addedDate || '').includes(String(now.getFullYear()))).length;
   return (
@@ -5378,10 +5398,10 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
     </div>
     <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
      {[
-     ['Ingresos', monthIncome.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' }), 'text-emerald-300'],
-     ['Gastos', monthExpenses.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' }), 'text-rose-300'],
-     ['Neto', (monthIncome - monthExpenses - commercialSalaries).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' }), 'text-cyan-300'],
-     ['Comisiones', commercialSalaries.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' }), 'text-amber-300'],
+     ['Ingresos', reportMoney(monthIncome), 'text-emerald-300'],
+     ['Gastos', reportMoney(monthExpenses), 'text-rose-300'],
+     ['Neto', reportMoney(monthIncome - monthExpenses - commercialSalaries), 'text-cyan-300'],
+     ['Comisiones', reportMoney(commercialSalaries), 'text-amber-300'],
      ['Crecimiento', `${growth >= 0 ? '+' : ''}${growth}%`, growth >= 0 ? 'text-emerald-300' : 'text-rose-300']
      ].map(([label, value, color]) => (
      <div key={String(label)} className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
@@ -5407,7 +5427,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      <h3 className="text-sm font-black text-white mb-4">Lectura ejecutiva</h3>
      <p className="text-xs text-slate-300 leading-relaxed">
       Este mes registra {monthTxs.length} movimientos, {monthClients} clientes activos detectados y una variacion de ingresos del {growth >= 0 ? '+' : ''}{growth}% frente al mes anterior.
-      Las comisiones extra asignadas suman {extraCommissionsAccrued.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })} y quedan integradas en el control financiero.
+      Las comisiones extra asignadas suman {reportMoney(extraCommissionsAccrued)} y quedan integradas en el control financiero.
      </p>
      <div className="mt-5 h-3 rounded-full bg-white/10 overflow-hidden">
       <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-300 to-amber-300" style={{ width: `${Math.min(100, Math.max(8, growth + 50))}%` }} />
@@ -5542,7 +5562,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
        className="w-full bg-slate-950 border border-white/10 rounded-xl py-2 px-3 text-xs text-slate-100"
       >
        <option value="EUR">EUR — Euro (€)</option>
-       <option value="USD">USD — Dólar ($)</option>
+       <option value="USD">USD — Dólar ($)</option><option value="AED">AED — Dirham</option>
        <option value="GBP">GBP — Libra (£)</option>
        <option value="MXN">MXN — Peso mexicano ($)</option>
        <option value="CHF">CHF — Franco suizo (CHF)</option>
@@ -5901,6 +5921,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
     </div>
     </div>
 
+    <div className="grid grid-cols-2 gap-4"><label>Divisa de la factura<select value={invCurrency} onChange={e=>setInvCurrency(e.target.value as NonNullable<Invoice['currency']>)}>{CURRENCIES.map(c=><option key={c}>{c}</option>)}</select></label><label>Idioma de la factura<select value={invLanguage} onChange={e=>setInvLanguage(e.target.value as NonNullable<Invoice['language']>)}><option value="es">Español</option><option value="en">English</option></select></label></div>
     {/* Alias & Color selection */}
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-b border-white/5 py-3">
     <div className="space-y-1 text-left">

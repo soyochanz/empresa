@@ -1,3 +1,5 @@
+import {registerExchangeRates} from './api/exchangeRates';
+import {currencyCode} from './src/utils/currency';
 import {stripeAccounts, stripeDashboard} from './api/stripeAccounts';
 import { registerManualReceiptInvoices } from './api/manualReceiptInvoices';
 import { DEFAULT_INVOICE_ISSUER } from './src/utils/invoiceIssuer';
@@ -377,7 +379,7 @@ async function ensureInternalInvoiceForPaidStripeRecurrence(
   const paidDate = getStripePaidDate(invoice);
   const year = Number(paidDate.slice(0, 4)) || new Date().getFullYear();
   const currencyCode = String(invoice.currency || "eur").toUpperCase();
-  const supportedCurrency = ["EUR", "USD", "GBP", "MXN", "CHF"].includes(currencyCode) ? currencyCode : "EUR";
+  const supportedCurrency = ["EUR", "USD", "AED", "GBP", "MXN", "CHF"].includes(currencyCode) ? currencyCode : "EUR";
 
   const sourceTransaction = transactionId
     ? (await supabaseAdmin.from("finance_transactions").select("id,user_id,description").eq("id", transactionId).maybeSingle()).data
@@ -767,6 +769,7 @@ async function markStripeInvoiceAsPaid(invoice: Stripe.Invoice): Promise<{ updat
       .replace(/\s*\[STRIPESESSION:[^\]]+\]/g, "")
       .trim();
     recurringDescription = `${recurringDescription} (Ingreso recurrente Stripe)`;
+    recurringDescription = writeTag(recurringDescription, "CURRENCY", String(invoice.currency || 'eur').toUpperCase());
     recurringDescription = writeTag(recurringDescription, "STRIPEINVOICE", invoiceId);
     recurringDescription = writeTag(recurringDescription, "RECUR_SOURCE", sourceTx.id);
     recurringDescription = writeTag(recurringDescription, "RECUR_DATE", getStripePaidDate(invoice));
@@ -855,6 +858,7 @@ async function markStripeInvoiceAsPaid(invoice: Stripe.Invoice): Promise<{ updat
     .replace(/\s*\(Cobro denegado Stripe\)/gi, "")
     .replace(/\s*\(Enlace de pago caducado\)/gi, "")
     .trim();
+  updatedDescription = writeTag(updatedDescription, "CURRENCY", String(invoice.currency || 'eur').toUpperCase());
   updatedDescription = writeTag(updatedDescription, "STRIPEINVOICE", invoiceId);
 
   const { error: updateTxError } = await supabaseAdmin
@@ -1006,6 +1010,7 @@ async function markStripeCheckoutSessionAsPaid(session: Stripe.Checkout.Session)
     .replace(/\s*\(Cobro denegado Stripe\)/gi, "")
     .replace(/\s*\(Enlace de pago caducado\)/gi, "")
     .trim();
+  updatedDescription = writeTag(updatedDescription, "CURRENCY", String(session.currency || 'eur').toUpperCase());
   updatedDescription = writeTag(updatedDescription, "STRIPESESSION", session.id);
   const stripeInvoiceId = typeof session.invoice === "string" ? session.invoice : session.invoice?.id;
   if (stripeInvoiceId) updatedDescription = writeTag(updatedDescription, "STRIPEINVOICE", stripeInvoiceId);
@@ -1858,6 +1863,8 @@ app.get("/api/stripe/finance-overview", requireAdminAuth, async (_req, res) => {
   }
 });
 
+registerExchangeRates(app, requireAdminAuth);
+
 // Administrative pricing and link generation; public offers use server-owned prices.
 app.post(
   "/api/stripe/create-checkout-session",
@@ -1869,6 +1876,12 @@ app.post(
     if (!clientId || !clientEmail || !amount) {
       return res.status(400).json({ error: "clientId, clientEmail, and amount are required" });
     }
+    let effectiveCurrency;
+    const {data:currencyClient,error:currencyClientError}=await supabaseAdmin.from('contacts').select('hostingCredentials').eq('id',clientId).maybeSingle();
+    if(currencyClientError)throw currencyClientError;
+    const currencyTx = pendingTxId ? await supabaseAdmin.from('finance_transactions').select('description').eq('id',pendingTxId).maybeSingle() : null;
+    if(currencyTx?.error)throw currencyTx.error;
+    try { effectiveCurrency = currencyCode(req.body.currency || (currencyTx?.data ? readTag(currencyTx.data.description,'CURRENCY') || 'EUR' : getContactMetadataValue(currencyClient?.hostingCredentials,'currency'))); } catch { return res.status(400).json({error:'Divisa no admitida.'}); }
     const amountNumber = Number(amount);
     if (!Number.isFinite(amountNumber) || amountNumber <= 0 || amountNumber > 1_000_000) {
       return res.status(400).json({ error: "El importe debe ser un número válido superior a cero." });
@@ -1899,9 +1912,7 @@ app.post(
 
     if (previousSessionId) {
       const previousSession = await stripe.checkout.sessions.retrieve(previousSessionId);
-      if (previousSession.currency && previousSession.currency.toLowerCase() !== "eur") {
-        return res.status(409).json({ error: "Renueva este enlace desde Stripe para conservar su moneda original." });
-      }
+      effectiveCurrency = currencyCode(previousSession.currency);
       const previousPendingTxId = previousSession.metadata?.pendingTxId || "";
       const previousStripePlanId = previousSession.metadata?.stripePlanId || "";
       const belongsToSameClient = !previousSession.metadata?.clientId || previousSession.metadata.clientId === clientId;
@@ -1951,7 +1962,7 @@ app.post(
 
     const lineItem: any = {
       price_data: {
-        currency: "eur",
+        currency: effectiveCurrency.toLowerCase(),
         product_data: {
           name: effectiveConcept || (effectiveFirstPaymentDate
             ? `Pago Programado - ${clientName || "Cliente"}`

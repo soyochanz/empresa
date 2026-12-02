@@ -959,6 +959,7 @@ React.useEffect(() => {
    if (convTargetInvoiceId !== 'new' && !targetInvoice) {
     throw new Error('La factura seleccionada ya no está disponible para este cliente. Actualiza y vuelve a intentarlo.');
    }
+   if (targetInvoice && (targetInvoice.currency || 'EUR') !== (contact.currency || 'EUR')) throw new Error('La factura tiene otra divisa. Crea una factura nueva para este servicio.');
    const invoiceId = targetInvoice?.id || getNextInvoiceNumber(invoices);
    createdInvoiceId = invoiceId;
    const invoiceCommercialId = targetInvoice?.comercialId || commercial?.id;
@@ -1000,6 +1001,7 @@ React.useEffect(() => {
      status: 'pending',
      paymentMethod: convPaymentMethod,
      clientId: contact.id,
+     currency: contact.currency || 'EUR',
      stripePlanId,
      stripeInstallmentIndex: index,
      stripeInstallmentCount: installmentCount,
@@ -1022,8 +1024,10 @@ React.useEffect(() => {
    const invoicePayload: Invoice = {
     ...(targetInvoice || {} as Invoice),
     id: invoiceId,
+    language: targetInvoice?.language || contact.language || 'es',
     clientId: contact.id,
-    clientName: contact.fiscalName || targetInvoice?.clientName || getContactInvoiceName(contact),
+     currency: contact.currency || 'EUR',
+    clientName: targetInvoice?.clientName || contact.fiscalName || getContactInvoiceName(contact),
     clientEmail: targetInvoice?.clientEmail || safeClientEmail,
     clientTaxId: targetInvoice?.clientTaxId || contact.taxId,
     clientAddress: targetInvoice?.clientAddress || contact.fiscalAddress || contact.location,
@@ -1049,6 +1053,7 @@ React.useEffect(() => {
      headers: { 'Content-Type': 'application/json' },
      body: JSON.stringify({
       clientId: contact.id,
+     currency: contact.currency || 'EUR',
       clientName: getContactInvoiceName(contact),
       clientEmail: safeClientEmail,
       amount: installmentAmounts[0].toFixed(2),
@@ -1094,6 +1099,7 @@ React.useEffect(() => {
     status: convPaymentMethod === 'stripe' ? 'paid' : 'pending',
     paymentMethod: convPaymentMethod,
     clientId: contact.id,
+     currency: contact.currency || 'EUR',
     stripePlanId: convPaymentMethod === 'stripe' ? recurringPlanId : undefined,
     commissionAssigned: !!commercial?.id,
     comercialId: commercial?.id,
@@ -1114,6 +1120,7 @@ React.useEffect(() => {
      headers: { 'Content-Type': 'application/json' },
      body: JSON.stringify({
       clientId: contact.id,
+     currency: contact.currency || 'EUR',
       clientName: getContactInvoiceName(contact),
       clientEmail: safeClientEmail,
       amount: convRecurringPrice.toFixed(2),
@@ -1860,6 +1867,7 @@ React.useEffect(() => {
   paymentMethod: paymentMethod,
   paymentAccount: paymentMethod === 'transfer' ? paymentAccount : undefined,
   invoiceId: finalInvoiceId,
+  currency: selectedPaymentInvoice?.currency || selectedContact.currency || 'EUR',
   clientId: selectedContact.id,
   comercialId: paymentCommercial?.id,
   comercialEmail: paymentCommercial?.email,
@@ -3116,26 +3124,7 @@ React.useEffect(() => {
    return;
   }
   }
-  const linkedInvoices = invoices.filter(invoice => invoiceBelongsToContact(invoice, editingContact));
-  const updatedInvoices = linkedInvoices.map(invoice => {
-   const taxPercentage = updatedContact.taxPercentage ?? invoice.taxPercentage;
-   const repriced = repriceInvoiceTax(invoice, taxPercentage);
-   return {
-    ...repriced,
-    clientName: getContactInvoiceName(updatedContact),
-    clientEmail: updatedContact.email,
-    clientTaxId: updatedContact.taxId,
-    clientAddress: updatedContact.fiscalAddress || updatedContact.location,
-    currency: updatedContact.currency || invoice.currency || 'EUR',
-    language: updatedContact.language || invoice.language || 'es',
-    taxPercentage,
-   };
-  });
-  await Promise.all(updatedInvoices.map(invoice => db.updateFinanceInvoice(invoice)));
-  if (updatedInvoices.length > 0) {
-   const byId = new Map(updatedInvoices.map(invoice => [invoice.id, invoice]));
-   setInvoices(current => current.map(invoice => byId.get(invoice.id) || invoice));
-  }
+  // Client preferences affect future documents only; existing invoices retain their snapshots.
   setSelectedContactId(updatedContact.id);
  } else {
   const generatedContact: ClientContact = {
@@ -4879,7 +4868,7 @@ React.useEffect(() => {
         </div>
         </div>
         <div className="flex items-center gap-1.5">
-        <span className="text-xs font-mono font-bold text-slate-100 pr-1">{inv.total.toFixed(2)} €</span>
+        <span className="text-xs font-mono font-bold text-slate-100 pr-1">{new Intl.NumberFormat('es-ES',{style:'currency',currency:inv.currency||'EUR'}).format(inv.total)}</span>
         
         {!isEffectivelyPaid && (
          <button
@@ -4994,7 +4983,7 @@ React.useEffect(() => {
          {isPending && <button type="button" title="Marcar pagado sin sumar a bitácora" onClick={() => setHistoricalPayment(tx)} className="p-1 text-emerald-400"><Check className="h-3 w-3" /><span>Pago fuera de bitácora</span></button>}
          {/* Amount */}
          <span className={`mr-1 text-[10px] font-mono font-black ${isFailed ? 'text-rose-400' : isPending ? 'text-amber-400' : 'text-emerald-400'}`}>
-          {isPending || isFailed ? '' : '+'}{tx.amount.toFixed(2)} €
+          {isPending || isFailed ? '' : '+'}{new Intl.NumberFormat('es-ES',{style:'currency',currency:tx.currency||'EUR'}).format(tx.amount)}
          </span>
 
          {isFailed ? (
@@ -5511,7 +5500,7 @@ React.useEffect(() => {
      <div className="space-y-1">
       <label className="text-[10px] font-mono text-emerald-400 uppercase tracking-wider">Divisa predeterminada</label>
       <select value={newCurrency} onChange={(e) => setNewCurrency(e.target.value as NonNullable<ClientContact['currency']>)} className="w-full bg-[#060e20] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-slate-100">
-       <option value="EUR">EUR — Euro (€)</option><option value="USD">USD — Dólar ($)</option><option value="GBP">GBP — Libra (£)</option><option value="MXN">MXN — Peso mexicano ($)</option><option value="CHF">CHF — Franco suizo</option>
+       <option value="EUR">EUR — Euro (€)</option><option value="AED">AED — Dirham</option><option value="USD">USD — Dólar ($)</option><option value="GBP">GBP — Libra (£)</option><option value="MXN">MXN — Peso mexicano ($)</option><option value="CHF">CHF — Franco suizo</option>
       </select>
      </div>
      <div className="space-y-1">
@@ -5911,7 +5900,7 @@ React.useEffect(() => {
     {/* Amount and Date */}
     <div className="grid grid-cols-2 gap-4">
     <div className="space-y-1.5">
-     <label className="text-[10px] font-mono text-slate-400 uppercase font-bold">{settlingTransactionId ? 'Importe pendiente (€)' : 'Importe a añadir (€)'}</label>
+     <label className="text-[10px] font-mono text-slate-400 uppercase font-bold">{settlingTransactionId ? `Importe pendiente (${transactions.find(t=>t.id===settlingTransactionId)?.currency||'EUR'})` : `Importe a añadir (${selectedPaymentInvoiceForForm?.currency||selectedContact?.currency||'EUR'})`}</label>
      <input
      type="number"
      step="0.01"
@@ -6058,7 +6047,7 @@ React.useEffect(() => {
      .sort((a, b) => b.date.localeCompare(a.date))
      .map(inv => (
       <option key={inv.id} value={inv.id}>
-      {inv.id} - Total actual: {inv.total.toFixed(2)} € ({inv.status === 'paid' ? 'Pagada' : 'Pendiente'})
+      {inv.id} - Total actual: {new Intl.NumberFormat('es-ES',{style:'currency',currency:inv.currency||'EUR'}).format(inv.total)} ({inv.status === 'paid' ? 'Pagada' : 'Pendiente'})
       </option>
      ))
      }
@@ -6251,7 +6240,7 @@ React.useEffect(() => {
          </select>
         </label>
         <label className="space-y-1">
-         <span className="block text-[8px] font-bold uppercase text-slate-500">Se lleva (€)</span>
+         <span className="block text-[8px] font-bold uppercase text-slate-500">Se lleva ({serviceFormContact?.currency||'EUR'})</span>
          <input type="number" min="0" step="0.01" value={convExtraCommissionAmount || ''} onChange={event => setConvExtraCommissionAmount(Math.max(0, Number(event.target.value) || 0))} placeholder="0,00" className="w-full rounded-lg border border-white/10 bg-[#030305] px-2.5 py-2 text-[9px] text-slate-200 outline-none focus:border-blue-400" />
         </label>
         <p className="col-span-2 text-[8px] leading-3 text-slate-500">Es una comisión extra explícita y fija. Puede utilizarse para una recurrencia solo cuando se haya pactado expresamente; no crea otro caso ganado.</p>
@@ -6266,7 +6255,7 @@ React.useEffect(() => {
      <span className="text-[8px] font-black uppercase tracking-[.16em] text-cyan-300">Pago inicial</span>
     <div className="grid grid-cols-2 gap-4">
     <div className="space-y-1.5">
-     <label className="text-[10px] font-mono text-slate-400 uppercase font-bold">Importe base (€)</label>
+     <label className="text-[10px] font-mono text-slate-400 uppercase font-bold">Importe base ({serviceFormContact?.currency||'EUR'})</label>
      <input
      type="number"
      min="1"
@@ -6301,7 +6290,7 @@ React.useEffect(() => {
 
     {convInstallments > 1 && (
      <div className="space-y-1.5">
-      <label className="text-[10px] font-mono text-slate-400 uppercase font-bold">Extra por financiación (€)</label>
+      <label className="text-[10px] font-mono text-slate-400 uppercase font-bold">Extra por financiación ({serviceFormContact?.currency||'EUR'})</label>
       <input
        type="number"
        min="0"
@@ -6322,7 +6311,7 @@ React.useEffect(() => {
       <span className="text-[8px] font-black uppercase tracking-[.16em] text-violet-300">Recurrencia</span>
       <div className="grid grid-cols-[1fr_150px] gap-3">
        <label className="space-y-1.5">
-        <span className="block text-[9px] font-bold uppercase text-slate-500">Importe recurrente (€)</span>
+        <span className="block text-[9px] font-bold uppercase text-slate-500">Importe recurrente ({serviceFormContact?.currency||'EUR'})</span>
         <input type="number" min="0.01" step="0.01" required value={convRecurringPrice || ''} onChange={event => setConvRecurringPrice(Math.max(0, Number(event.target.value) || 0))} className="w-full rounded-xl border border-white/10 bg-[#030305] px-3 py-2.5 text-xs text-slate-200 outline-none focus:border-violet-400" placeholder="0,00" />
        </label>
        <label className="space-y-1.5">
@@ -6509,7 +6498,7 @@ React.useEffect(() => {
       <label className="mt-4 block">Factura del cliente
        <select aria-label="Factura del cliente" value={chargeInvoiceId} onChange={e => setChargeInvoiceId(e.target.value)} className="mt-2 w-full rounded-lg bg-slate-800 p-3">
         <option value="">Selecciona una factura</option>
-        {invoices.filter(inv => selectedContact && invoiceBelongsToContact(inv, selectedContact)).map(inv => <option key={inv.id} value={inv.id}>{inv.id} · {inv.total.toFixed(2)} €</option>)}
+        {invoices.filter(inv => selectedContact && invoiceBelongsToContact(inv, selectedContact) && (!chargeToAttach || (inv.currency||'EUR')===(chargeToAttach.currency||'EUR'))).map(inv => <option key={inv.id} value={inv.id}>{inv.id} · {new Intl.NumberFormat('es-ES',{style:'currency',currency:inv.currency||'EUR'}).format(inv.total)}</option>)}
        </select>
       </label>
       <p className="mt-3 text-sm">Se añadirá el cargo como concepto, con el IVA de la factura. El movimiento y su estado de pago se conservan.</p>

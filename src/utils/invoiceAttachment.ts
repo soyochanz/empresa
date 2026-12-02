@@ -1,6 +1,8 @@
 import type { FinanceTransaction, Invoice } from '../types';
 
 export function attachChargeToInvoice(invoice: Invoice, transaction: FinanceTransaction): Invoice {
+ if((invoice.currency||'EUR')!==(transaction.currency||'EUR'))throw new Error('El cobro y la factura deben tener la misma divisa.');
+
  if (transaction.type !== 'income' || transaction.isRecurring) throw new Error('Selecciona un cobro individual.');
  if (transaction.invoiceId && transaction.invoiceId !== invoice.id) throw new Error('El cargo ya pertenece a otra factura.');
  if (invoice.clientId && transaction.clientId && invoice.clientId !== transaction.clientId) throw new Error('El cargo y la factura deben ser del mismo cliente.');

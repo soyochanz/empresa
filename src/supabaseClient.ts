@@ -1,3 +1,4 @@
+import {currencyCode,type Currency} from './utils/currency';
 import {assignClientCommercial,prepareCommercialWithdrawal} from './utils/commercialLedger';
 import { assertInvoiceTotals } from './utils/invoiceTotals';
 import { saveContractPricing, decodeContractPricing } from './utils/contractPricing';
@@ -1021,7 +1022,7 @@ const dbImplementation = {
    if (key === 'fiscalName') fiscalName = decodeInvoiceMetadataValue(val) || undefined;
    if (key === 'taxId') taxId = decodeInvoiceMetadataValue(val) || undefined;
    if (key === 'fiscalAddress') fiscalAddress = decodeInvoiceMetadataValue(val) || undefined;
-   if (key === 'currency' && ['EUR', 'USD', 'GBP', 'MXN', 'CHF'].includes(val)) currency = val as ClientContact['currency'];
+   if (key === 'currency' && ['EUR', 'USD', 'AED', 'GBP', 'MXN', 'CHF'].includes(val)) currency = val as ClientContact['currency'];
    if (key === 'language' && ['es', 'en'].includes(val)) language = val as ClientContact['language'];
    if (key === 'taxPercentage' && Number.isFinite(Number(val))) taxPercentage = Number(val);
    if (key === 'temperature') {
@@ -1526,7 +1527,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  comercialId?: string;
  comercialEmail?: string;
  commissionAssigned?:boolean;
- currency?:'EUR'|'USD';
+ currency?:Currency;
  commissionFixedAmount?: number;
  isInitialSale?: boolean;
  recurrenceSourceId?: string;
@@ -1617,7 +1618,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  comercialId?: string;
  comercialEmail?: string;
  commissionAssigned?:boolean;
- currency?:'EUR'|'USD';
+ currency?:Currency;
  commissionFixedAmount?: number;
  isInitialSale?: boolean;
  recurrenceSourceId?: string;
@@ -1770,7 +1771,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
 
  return {
   commissionAssigned: /\[COMMISSION_ASSIGNED:(true|false)\]/.test(rawDesc)?rawDesc.includes('[COMMISSION_ASSIGNED:true]'):undefined,
-  currency: rawDesc.includes('[CURRENCY:USD]')?'USD':undefined,
+  currency: currencyCode(rawDesc.match(/\[CURRENCY:([A-Z]{3})\]/)?.[1]),
   commissionFixedAmount: Number.isFinite(Number(rawDesc.match(/\[COMMISSION_FIXED:([\d.]+)\]/)?.[1])) ? Number(rawDesc.match(/\[COMMISSION_FIXED:([\d.]+)\]/)?.[1]) : undefined,
   description: cleanDesc.replace(/\s*\[(?:COMMISSION_ASSIGNED|CURRENCY):[^\]]+\]/g,'').replace(/\s*\[COMMISSION_FIXED:[^\]]+\]/g, '').trim(),
   paymentMethod,
@@ -1925,6 +1926,11 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  },
 
  async insertFinanceTransaction(transaction: FinanceTransaction, userId?: string): Promise<void> {
+ if(!transaction.currency&&transaction.clientId){
+  const client=(await this.getContacts()).find(c=>c.id===transaction.clientId);
+  transaction={...transaction,currency:client?.currency||'EUR'};
+ }
+
  if(transaction.clientId&&!transaction.comercialId&&!transaction.comercialEmail&&transaction.commissionAssigned!==false){
   const client=(await this.getContacts()).find(c=>c.id===transaction.clientId);
   transaction=assignClientCommercial(transaction,client);

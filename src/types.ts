@@ -1,3 +1,4 @@
+import type {Currency} from './utils/currency';
 export type Screen = 'landing' | 'portal' | 'acceso' | 'dashboard' | 'calendar' | 'crm' | 'notes' | 'projects' | 'contactos' | 'finanzas' | 'contratos' | 'citas' | 'comerciales_acceso' | 'comerciales_panel' | 'comerciales_admin' | 'cold_calling' | 'developer_hub' | 'activity_log' | 'marketing' | 'departamentos' | 'bites';
 
 export interface PartnerCompany {
@@ -33,12 +34,12 @@ export interface InquiryMessage {
 }
 
 export interface ReferralAgreement {
- id:string; concept:string; partner:string; amount:number; currency:'EUR'|'USD';
+ id:string; concept:string; partner:string; amount:number; currency:Currency;
  frequency:'once'|'monthly'|'yearly'|'installments'; installments?:number;
  startDate:string; endDate?:string; paidDates?:string[]; altheraPercentage:number; commercialPercentage:number; active:boolean;
 }
 export interface CommercialCommissionEntry {
- id:string; clientId?:string; description:string; date:string; currency:'EUR'|'USD';
+ id:string; clientId?:string; description:string; date:string; currency:Currency;
  amount:number; baseAmount?:number; percentage?:number; kind:'sale'|'recurring'|'referral'|'adjustment';
  status:'earned'|'awaiting_client'; linkedTransactionIds?:string[]; replacesExtraIds?:string[];
 }
@@ -79,7 +80,7 @@ export interface ClientContact {
  assignedUserEmail?: string;
  initials: string;
  color?: string;
- currency?: 'EUR' | 'USD' | 'GBP' | 'MXN' | 'CHF';
+ currency?: Currency;
  language?: 'es' | 'en';
  taxPercentage?: number;
  temperature?: 'Frío' | 'Templado' | 'Caliente';
@@ -172,7 +173,7 @@ export interface Activity {
 }
 
 export interface FinanceTransaction {
- currency?: 'EUR'|'USD';
+ currency?: Currency;
  commissionAssigned?:boolean;
  commissionFixedAmount?: number; // Agreed commission for this payment; overrides the percentage.
  id: string;
@@ -244,7 +245,7 @@ export interface Invoice {
  notes?: string;
  alias?: string;
  color?: string;
- currency?: 'EUR' | 'USD' | 'GBP' | 'MXN' | 'CHF';
+ currency?: Currency;
  language?: 'es' | 'en';
  comercialId?: string; // New: associated commercial ID
  comercialEmail?: string; // New: associated commercial email
@@ -252,7 +253,7 @@ export interface Invoice {
 }
 
 export interface PayoutTransaction {
- currency?:'EUR'|'USD';
+ currency?:Currency;
  note?:string;
  historical?:boolean;
  financeAmount?:number;
@@ -269,7 +270,7 @@ export interface PayoutTransaction {
 }
 
 export interface ExtraCommission {
- currency?:'EUR'|'USD';
+ currency?:Currency;
  id: string;
  amount: number;
  date: string;

@@ -45,7 +45,7 @@ export async function ensureManualReceiptInvoice(db: SupabaseClient, transaction
   ISSUER_NAME: issuer.name, ISSUER_TAX_ID: issuer.taxId, ISSUER_ADDRESS: issuer.address, ISSUER_BRAND: issuer.brand, ISSUER_EMAIL: issuer.email,
   CLIENT_TAX_ID: metadata(contact.hostingCredentials, 'taxId'),
   CLIENT_ADDRESS: metadata(contact.hostingCredentials, 'fiscalAddress') || contact.location || '',
-  INVOICE_CURRENCY: 'EUR', INVOICE_LANGUAGE: 'es',
+  INVOICE_CURRENCY: receiptTag(tx.description, 'CURRENCY') || 'EUR', INVOICE_LANGUAGE: metadata(contact.hostingCredentials, 'language') || 'es',
  };
  const payload = {
   id, user_id: tx.user_id || null, clientId: contact.id,
