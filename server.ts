@@ -1,6 +1,7 @@
 import {registerExchangeRates} from './api/exchangeRates';
 import {currencyCode} from './src/utils/currency';
 import {stripeAccounts, stripeDashboard} from './api/stripeAccounts';
+import {isMigratedSourceSubscription} from './api/stripeMigrationGuard';
 import { registerManualReceiptInvoices } from './api/manualReceiptInvoices';
 import { DEFAULT_INVOICE_ISSUER } from './src/utils/invoiceIssuer';
 import {registerFinanceIcons} from './api/financeIcons';
@@ -534,6 +535,11 @@ function writeContactMetadataValues(rawValue: string, values: Record<string, str
 async function syncStripeSubscriptionToContact(subscription: Stripe.Subscription): Promise<{ updated: boolean; reason?: string }> {
   const clientId = subscription.metadata?.clientId || "";
   if (!clientId) return { updated: false, reason: "missing_client_id" };
+
+  const registry = stripeAccounts();
+  if (await isMigratedSourceSubscription(subscription, registry.current(), registry.accounts)) {
+    return { updated: false, reason: "migrated_source_subscription" };
+  }
 
   const { data: contact, error: contactReadError } = await supabaseAdmin
     .from("contacts")
