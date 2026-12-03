@@ -1,3 +1,4 @@
+import {recurrenceAmount} from './futureInstallments';
 import {discountedForecastAmount,type ForecastDiscount} from './stripeDiscountForecast';
 import {stripeMethodLabel} from './stripePaymentDetails';
 import type { FinanceTransaction, ClientContact } from '../types';
@@ -17,7 +18,7 @@ export function buildPaymentSchedule(transactions:FinanceTransaction[],plans:Pay
    if(key>endKey||!isFinanceRecurrenceOccurrenceAllowed(source,i,date))break;
    const existing=findRecurringOccurrence(source,key,transactions);
    if(existing?.status==='paid'||(!existing&&i===0&&source.status==='paid'))continue;
-   const amount=Number(existing?.amount??(i===0?source.firstAmount??source.amount:source.nextAmount??source.amount));if(!Number.isFinite(amount)||amount<=0)continue;
+   const amount=recurrenceAmount(source,key,existing);if(!Number.isFinite(amount)||amount<=0)continue;
    const customer=contacts.find(c=>c.id===source.clientId);
    result.push({id:`manual:${source.id}:${key}`,recurring:true,transactionId:source.id,clientId:source.clientId,period:source.recurrencePeriod,count:source.recurrenceOccurrenceCount,paymentMethod:source.paymentMethod,date:key,customer:customer?.company||customer?.name||'Sin cliente vinculado',description:source.description,amount,currency:source.currency||'EUR',source:'manual',method:source.paymentMethod==='cash'?'Efectivo':source.paymentMethod==='transfer'?'Transferencia':source.paymentMethod==='card'?'Tarjeta':'Cobro manual',overdue:key<now,estimated:false});
   }

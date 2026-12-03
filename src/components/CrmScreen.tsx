@@ -1,3 +1,5 @@
+import FutureInstallmentsEditor from './FutureInstallmentsEditor';
+import {recurrenceAmount} from '../utils/futureInstallments';
 import ClientCommercialSettings from './ClientCommercialSettings';
 import {usePaymentSchedule} from '../hooks/usePaymentSchedule';
 import {invoiceStripeMethods} from '../utils/invoiceStripeMethods';
@@ -4102,7 +4104,7 @@ React.useEffect(() => {
           <div key={recurrence.id} className="crm-recurrence-row grid min-w-0 gap-2 rounded-lg border border-white/[0.045] bg-black/10 p-2 sm:grid-cols-[86px_minmax(0,1.5fr)_110px_120px] sm:items-center">
            <div>
             <span className="block text-[6.5px] font-bold uppercase tracking-[.12em] text-slate-600">Importe</span>
-            <span className="mt-0.5 block text-[10px] font-black text-slate-200">{Number(recurrence.amount ?? selectedContact.stripeSubscriptionPrice ?? 0).toLocaleString('es-ES', { style: 'currency', currency: recurrence.currency || 'EUR' })}</span>
+            <span className="mt-0.5 block text-[10px] font-black text-slate-200">{Number(recurrence.isRecurring ? recurrenceAmount(recurrence as FinanceTransaction, toLocalDateKey(new Date(Date.now()+86400000))) : recurrence.amount ?? selectedContact.stripeSubscriptionPrice ?? 0).toLocaleString('es-ES', { style: 'currency', currency: recurrence.currency || 'EUR' })}</span>
             {recurrence.nextInvoiceAmount != null && recurrence.nextInvoiceAmount !== recurrence.amount && <span className="mt-1 block text-[9px] text-emerald-500">Próximo pago: {recurrence.nextInvoiceAmount.toLocaleString('es-ES', { style: 'currency', currency: recurrence.currency || 'EUR' })}</span>}
            </div>
            <div className="min-w-0">
@@ -4117,6 +4119,7 @@ React.useEffect(() => {
             <span className="block text-[6.5px] font-bold uppercase tracking-[.12em] text-slate-600">Fecha límite</span>
             <span className={`mt-0.5 block text-[8.5px] font-bold ${hasEnded ? 'text-rose-400' : recurrence.recurrenceEndDate ? 'text-amber-300' : 'text-emerald-300'}`}>{hasEnded ? `Finalizó · ${formatCrmRecurrenceDate(recurrence.recurrenceEndDate)}` : formatCrmRecurrenceDate(recurrence.recurrenceEndDate)}</span>
            </div>
+           {(livePlans.some(plan=>plan.id===recurrence.id) || recurrence.paymentMethod && recurrence.paymentMethod !== 'stripe') && <FutureInstallmentsEditor target={{source:livePlans.some(plan=>plan.id===recurrence.id)?'stripe':'manual',id:recurrence.id,clientId:selectedContact.id,name:recurrence.description || 'Servicio recurrente'}} onSaved={()=>{collectionAgenda.refresh();void db.getFinanceTransactions().then(setTransactions);void onRefreshFinance?.();}}/>}
            {('paymentMethod' in recurrence) && ['cash', 'transfer'].includes(String(recurrence.paymentMethod)) && !hasEnded && <button type="button" onClick={() => retireClientRecurrence(recurrence as FinanceTransaction)} className="text-xs text-rose-400">Retirar recurrencia</button>}
           </div>
          );

@@ -1,3 +1,4 @@
+import {readRecurrencePrices,writeRecurrencePrices,priceScheduleTag} from './utils/futureInstallments';
 import {currencyCode,type Currency} from './utils/currency';
 import {assignClientCommercial,prepareCommercialWithdrawal} from './utils/commercialLedger';
 import { assertInvoiceTotals } from './utils/invoiceTotals';
@@ -1516,6 +1517,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  paidAt?: string;
  firstAmount?: number;
  nextAmount?: number;
+ recurrencePrices?: {from:string;amount:number}[];
  clientId?: string;
  stripePlanId?: string;
  stripeCheckoutUrl?: string;
@@ -1535,7 +1537,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  recurrenceEndDate?: string;
  recurrenceOccurrenceCount?: number;
  }): string {
- let res = description || '';
+ let res = writeRecurrencePrices(description || '',metadata.recurrencePrices || []);
  if(metadata.commissionAssigned!==undefined)res+=` [COMMISSION_ASSIGNED:${metadata.commissionAssigned}]`;
  if(metadata.currency)res+=` [CURRENCY:${metadata.currency}]`;
  if (metadata.commissionFixedAmount !== undefined) res += ` [COMMISSION_FIXED:${metadata.commissionFixedAmount}]`;
@@ -1607,6 +1609,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  paidAt?: string;
  firstAmount?: number;
  nextAmount?: number;
+ recurrencePrices?: {from:string;amount:number}[];
  clientId?: string;
  stripePlanId?: string;
  stripeCheckoutUrl?: string;
@@ -1773,7 +1776,8 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
   commissionAssigned: /\[COMMISSION_ASSIGNED:(true|false)\]/.test(rawDesc)?rawDesc.includes('[COMMISSION_ASSIGNED:true]'):undefined,
   currency: currencyCode(rawDesc.match(/\[CURRENCY:([A-Z]{3})\]/)?.[1]),
   commissionFixedAmount: Number.isFinite(Number(rawDesc.match(/\[COMMISSION_FIXED:([\d.]+)\]/)?.[1])) ? Number(rawDesc.match(/\[COMMISSION_FIXED:([\d.]+)\]/)?.[1]) : undefined,
-  description: cleanDesc.replace(/\s*\[(?:COMMISSION_ASSIGNED|CURRENCY):[^\]]+\]/g,'').replace(/\s*\[COMMISSION_FIXED:[^\]]+\]/g, '').trim(),
+  recurrencePrices: readRecurrencePrices(rawDesc),
+  description: cleanDesc.replace(priceScheduleTag, '').replace(/\s*\[(?:COMMISSION_ASSIGNED|CURRENCY):[^\]]+\]/g,'').replace(/\s*\[COMMISSION_FIXED:[^\]]+\]/g, '').trim(),
   paymentMethod,
   paymentAccount,
   excludedFromLedger,
@@ -1832,6 +1836,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
   excludedFromLedger: decoded.excludedFromLedger,
   firstAmount: decoded.firstAmount,
   nextAmount: decoded.nextAmount,
+  recurrencePrices: decoded.recurrencePrices,
   clientId: decoded.clientId,
   stripePlanId: decoded.stripePlanId,
   stripeCheckoutUrl: decoded.stripeCheckoutUrl,
@@ -1957,6 +1962,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
   comercialEmail,
   commissionFixedAmount,
   commissionAssigned:transaction.commissionAssigned,currency:transaction.currency,
+  recurrencePrices:transaction.recurrencePrices,
   isInitialSale,
   recurrenceSourceId,
   recurrenceScheduledDate,
@@ -2006,6 +2012,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
   comercialEmail,
   commissionFixedAmount,
   commissionAssigned:transaction.commissionAssigned,currency:transaction.currency,
+  recurrencePrices:transaction.recurrencePrices,
   isInitialSale,
   recurrenceSourceId,
   recurrenceScheduledDate,

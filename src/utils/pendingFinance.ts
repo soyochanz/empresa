@@ -1,3 +1,4 @@
+import {recurrenceAmount} from './futureInstallments';
 import type { FinanceTransaction } from '../types';
 import { buildManualRecurringTransaction, getPendingManualRecurrences, isManualFinanceRecurrence, toFinanceDateKey } from './financeRecurrence';
 
@@ -39,9 +40,9 @@ export function getMonthlyPendingFinance(transactions: FinanceTransaction[], mon
   for (const due of getPendingManualRecurrences(source, transactions, through)) {
    if (toFinanceDateKey(due.date).slice(0, 7) !== month || due.existing?.status === 'failed') continue;
    if (due.existing && isStripeManagedTransaction(due.existing)) continue;
-   const amount = toFinanceDateKey(due.date) === source.date.slice(0, 10) ? source.firstAmount ?? source.amount : source.nextAmount ?? source.amount;
+   const amount = recurrenceAmount(source,toFinanceDateKey(due.date),due.existing);
    if (!due.existing && (!Number.isFinite(Number(amount)) || Number(amount) <= 0)) continue;
-   const transaction = due.existing || { ...buildManualRecurringTransaction(source, due.date), status: 'pending' as const, paidAt: undefined, description: source.description };
+   const transaction = due.existing ? {...due.existing, amount} : { ...buildManualRecurringTransaction(source, due.date), status: 'pending' as const, paidAt: undefined, description: source.description };
    items.set(transaction.id, { id: transaction.id, transaction, existing: due.existing, source });
   }
  }

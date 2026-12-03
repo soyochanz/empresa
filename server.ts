@@ -12,6 +12,7 @@ import {adminAuth, stripeAccess, denyServerArtifacts} from './api/security/acces
 import {queuePaymentAlert} from './api/calendar/paymentAlerts';
 import {registerCalendarPush} from './api/calendar/push';
 import express from "express";
+import {registerFutureInstallments} from './api/futureInstallments';
 import {retireAgendaStripe} from "./api/replaceAgendaStripe";
 import path from "path";
 import Stripe from "stripe";
@@ -1173,6 +1174,7 @@ app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), async
 });
 
 app.use(express.json());
+registerFutureInstallments(app,supabaseAdmin,requireAdminAuth, id=>stripeAccounts().owner('subscriptions',id),syncStripeSubscriptionToContact);
 registerForecastExclusions(app, supabaseAdmin, requireAdminAuth);
 registerFinanceIcons(app, supabaseAdmin, requireAdminAuth);
 registerManualReceiptInvoices(app, supabaseAdmin, requireAdminAuth);

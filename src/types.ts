@@ -195,6 +195,7 @@ export interface FinanceTransaction {
  paymentAccount?: 'revolut_pro' | 'carlos_personal' | 'nacho_personal';
  firstAmount?: number; // Cost of the first occurrence
  nextAmount?: number; // Cost of the subsequent occurrences
+ recurrencePrices?: {from: string; amount: number}[]; // Future effective prices; settled receipts retain their amounts
  clientId?: string;
  stripePlanId?: string;
  stripeCheckoutUrl?: string;

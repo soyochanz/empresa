@@ -1,3 +1,4 @@
+import {recurrenceAmount} from './futureInstallments';
 import type { FinanceTransaction } from '../types';
 
 const MAX_OCCURRENCES_PER_CONCEPT = 10_000;
@@ -155,9 +156,7 @@ export const buildDueRecurringTransactions = (
    if (existingIds.has(id) || legacyOccurrences.has(legacyKey)) continue;
 
    const isFirstOccurrence = index === 0;
-   const amount = Number(isFirstOccurrence
-    ? source.firstAmount ?? source.amount
-    : source.nextAmount ?? source.amount);
+   const amount = recurrenceAmount(source, scheduledDate);
    if (!Number.isFinite(amount) || amount <= 0) continue;
 
    due.push({
@@ -197,7 +196,7 @@ export const buildManualRecurringTransaction = (
  if (!isManualFinanceRecurrence(source)) throw new Error('Solo se registran manualmente las recurrencias en efectivo o transferencia.');
  const scheduledDate = toFinanceDateKey(date);
  const first = scheduledDate === source.date.slice(0, 10);
- const amount = Math.abs(Number(first ? source.firstAmount ?? source.amount : source.nextAmount ?? source.amount));
+ const amount = recurrenceAmount(source, scheduledDate);
  if (!Number.isFinite(amount) || amount <= 0) throw new Error('El importe de la cuota debe ser mayor que cero.');
  return {
   id: getRecurringOccurrenceId(source.id, scheduledDate),
