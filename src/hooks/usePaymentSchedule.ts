@@ -36,5 +36,5 @@ export function usePaymentSchedule(enabled:boolean,transactions:FinanceTransacti
  const master=useMemo(()=>buildPaymentMaster(projected,history,excluded),[projected,history,excluded]);
  const payments=master.filter(p=>!p.excluded&&p.state!=='paid'&&!p.historical);
  const activity=master.filter(p=>!p.excluded&&p.historical);
- return {payments,activity,master,error,loading,updated,refresh:()=>setVersion(v=>v+1)};
+ return {payments,activity,master,plans,error,loading,updated,refresh:()=>setVersion(v=>v+1)};
 }

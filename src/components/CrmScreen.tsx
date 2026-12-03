@@ -4050,12 +4050,23 @@ React.useEffect(() => {
      );
     })()}
 
-    {(selectedContact.stripeSubscriptionStatus === 'active' || selectedClientRecurringTransactions.length > 0) && (() => {
+    {(selectedContact.stripeSubscriptionStatus === 'active' || selectedClientRecurringTransactions.length > 0 || collectionAgenda.plans.some(plan => plan.clientId === selectedContact.id)) && (() => {
      const isFinancedStripePlan = selectedClientTransactions.some(transaction =>
       Number(transaction.stripeInstallmentCount || 0) > 1 || /cuota\s*\d+\s*de\s*\d+/i.test(transaction.description)
      );
-     const recurringServices = selectedClientRecurringTransactions.length > 0
-      ? selectedClientRecurringTransactions
+     const livePlans = collectionAgenda.plans.filter(plan => plan.clientId === selectedContact.id);
+     const liveServices = livePlans.map(plan => ({
+      id: plan.id, amount: plan.amount, currency: plan.currency,
+      description: plan.concept || 'Servicio recurrente',
+      recurrencePeriod: plan.interval === 'year' ? 'yearly' : 'monthly',
+      recurrenceEndDate: (plan.cancelAt || plan.endsAt)?.slice(0, 10),
+      nextInvoiceAmount: plan.nextInvoiceAmount, nextPaymentAt: plan.nextPaymentAt,
+     }));
+     const storedServices = selectedClientRecurringTransactions.filter(tx => !livePlans.some(plan =>
+      tx.paymentMethod === 'stripe' && !!tx.stripePlanId && (tx.stripePlanId === plan.stripePlanId || tx.stripePlanId === plan.id)
+     ));
+     const recurringServices: Array<Partial<FinanceTransaction> & { id: string; nextInvoiceAmount?: number; nextPaymentAt?: string | null }> = liveServices.length || storedServices.length
+      ? [...liveServices, ...storedServices]
       : [{
        id: `stripe-recurrence-${selectedContact.id}`,
        amount: Number(selectedContact.stripeSubscriptionPrice || 0),
@@ -4091,11 +4102,12 @@ React.useEffect(() => {
           <div key={recurrence.id} className="crm-recurrence-row grid min-w-0 gap-2 rounded-lg border border-white/[0.045] bg-black/10 p-2 sm:grid-cols-[86px_minmax(0,1.5fr)_110px_120px] sm:items-center">
            <div>
             <span className="block text-[6.5px] font-bold uppercase tracking-[.12em] text-slate-600">Importe</span>
-            <span className="mt-0.5 block text-[10px] font-black text-slate-200">{Number(recurrence.amount || selectedContact.stripeSubscriptionPrice || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €</span>
+            <span className="mt-0.5 block text-[10px] font-black text-slate-200">{Number(recurrence.amount ?? selectedContact.stripeSubscriptionPrice ?? 0).toLocaleString('es-ES', { style: 'currency', currency: recurrence.currency || 'EUR' })}</span>
+            {recurrence.nextInvoiceAmount != null && recurrence.nextInvoiceAmount !== recurrence.amount && <span className="mt-1 block text-[9px] text-emerald-500">Próximo pago: {recurrence.nextInvoiceAmount.toLocaleString('es-ES', { style: 'currency', currency: recurrence.currency || 'EUR' })}</span>}
            </div>
            <div className="min-w-0">
             <span className="block text-[6.5px] font-bold uppercase tracking-[.12em] text-slate-600">Tipo de servicio</span>
-            <span className="mt-0.5 block truncate text-[9px] font-bold text-slate-200" title={getRecurringServiceLabel(recurrence.description)}>{getRecurringServiceLabel(recurrence.description)}</span>
+            <span className="mt-0.5 block truncate text-[9px] font-bold text-slate-200" title={getRecurringServiceLabel(recurrence.description || '')}>{getRecurringServiceLabel(recurrence.description || '')}</span>
            </div>
            <div>
             <span className="block text-[6.5px] font-bold uppercase tracking-[.12em] text-slate-600">Modalidad</span>
