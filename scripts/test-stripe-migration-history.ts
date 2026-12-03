@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {migrationPredecessor} from '../api/stripeMigrationHistory';
+import {MIGRATION_SOURCE as es,MIGRATION_TARGET as ae} from '../api/stripeMigrationGuard';
+const old:any={id:'sub_old',customer:'cus_same',account:es,metadata:{althera_migrated_to:'sub_new',althera_migration_target_account:ae}};
+const current:any={id:'sub_new',customer:{id:'cus_same'},account:ae,metadata:{althera_migration_source_subscription:'sub_old',althera_migration_source_account:es}};
+const accountOf=(s:any)=>s.account;
+assert.equal(migrationPredecessor(current,[old,current],accountOf),old);
+assert.equal(migrationPredecessor({...current,customer:'cus_other'},[old],accountOf),undefined);
+assert.equal(migrationPredecessor(current,[{...old,account:ae}],accountOf),undefined);
+assert.equal(migrationPredecessor(current,[{...old,metadata:{}}],accountOf),undefined);
+assert.equal(migrationPredecessor({...current,metadata:{}},[old],accountOf),undefined);
+console.log('Migration history: reciprocal mapping and account/customer isolation verified.');

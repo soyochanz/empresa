@@ -1,4 +1,4 @@
-import { getFinanceRecurrenceDate, toFinanceDateKey } from './financeRecurrence';
+import { toFinanceDateKey } from './financeRecurrence';
 
 export interface ForecastSubscription {
  id: string; customerName: string; status: string; amount: number; currency: string;
@@ -21,9 +21,12 @@ export function getStripeForecastOccurrences(plan: ForecastSubscription, monthKe
   let date: Date;
   if (plan.interval === 'day' || plan.interval === 'week') {
    date = new Date(anchor);
-   date.setDate(anchor.getDate() + index * step * (plan.interval === 'week' ? 7 : 1));
+   date.setUTCDate(anchor.getUTCDate() + index * step * (plan.interval === 'week' ? 7 : 1));
   } else {
-   date = getFinanceRecurrenceDate(anchor, plan.interval === 'year' ? 'yearly' : 'monthly', index * step);
+   // Stripe renewals are exact UTC instants, not noon on a local calendar day.
+   const month = anchor.getUTCMonth() + index * step * (plan.interval === 'year' ? 12 : 1);
+   const lastDay = new Date(Date.UTC(anchor.getUTCFullYear(), month + 1, 0)).getUTCDate();
+   date = new Date(Date.UTC(anchor.getUTCFullYear(), month, Math.min(anchor.getUTCDate(), lastDay), anchor.getUTCHours(), anchor.getUTCMinutes(), anchor.getUTCSeconds(), anchor.getUTCMilliseconds()));
   }
   const key = toFinanceDateKey(date);
   if (key.slice(0, 7) > monthKey) break;

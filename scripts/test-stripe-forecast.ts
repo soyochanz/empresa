@@ -8,6 +8,11 @@ assert.equal(count({...plan,amount:97}),1);
 assert.equal(170+plan.amount+97,448.5);
 assert.equal(count({...plan,endsAt:'2026-10-14'}),0);
 assert.equal(count({...plan,cancelAt:'2026-11-01T00:00:00Z'}),0);
+for (const time of ['02:47:45', '16:28:34', '18:52:37']) {
+ const renewal = `2026-12-21T${time}Z`;
+ assert.equal(count({...plan,nextPaymentAt:renewal,cancelAt:renewal},'2026-12'),0,'Cancellation at renewal must never project another charge');
+ assert.equal(getStripeForecastOccurrences({...plan,nextPaymentAt:renewal},'2026-12',today)[0].toISOString(),renewal.replace('Z','.000Z'));
+}
 assert.equal(count({...plan,paymentLimit:2}),0);
 assert.equal(count({...plan,status:'canceled'}),0);
 assert.equal(count({...plan,intervalCount:2}),0);

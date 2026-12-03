@@ -1,6 +1,7 @@
 import {registerExchangeRates} from './api/exchangeRates';
 import {currencyCode} from './src/utils/currency';
-import {stripeAccounts, stripeDashboard} from './api/stripeAccounts';
+import {stripeAccounts, stripeDashboard, stripeObjectAccount} from './api/stripeAccounts';
+import {migrationPredecessor} from './api/stripeMigrationHistory';
 import {isMigratedSourceSubscription} from './api/stripeMigrationGuard';
 import { registerManualReceiptInvoices } from './api/manualReceiptInvoices';
 import { DEFAULT_INVOICE_ISSUER } from './src/utils/invoiceIssuer';
@@ -1678,8 +1679,12 @@ app.get("/api/stripe/finance-overview", requireAdminAuth, async (_req, res) => {
       addCurrencyAmount(chargedVolumeTotals, charge.currency, netCaptured);
     });
 
+    const predecessors = new Map(subscriptions.map(s => [s.id, migrationPredecessor(s, subscriptions, stripeObjectAccount)]));
     const invoicesForSubscription = (subscriptionId: string, invoices: Stripe.Invoice[]) =>
-      invoices.filter(invoice => getStripeInvoiceSubscriptionId(invoice) === subscriptionId);
+      invoices.filter(invoice => {
+        const id = getStripeInvoiceSubscriptionId(invoice);
+        return id === subscriptionId || (id === predecessors.get(subscriptionId)?.id && stripeObjectAccount(invoice) === 'acct_1PBeU1RoCyq5J2Nt');
+      });
 
     const nextInvoiceAmounts = new Map<string, number>();
     const previewSubscriptions = subscriptions.filter(s => ["active","trialing","past_due"].includes(s.status));
@@ -1754,7 +1759,7 @@ app.get("/api/stripe/finance-overview", requireAdminAuth, async (_req, res) => {
         })(),
         endsAt: paymentLimit
           ? new Date(addStripeBillingIntervalsKeepingDay(
-              (subscription.trial_end || subscription.start_date || Math.floor(Date.now() / 1000)) * 1000,
+              (predecessors.get(subscription.id)?.trial_end || predecessors.get(subscription.id)?.start_date || subscription.trial_end || subscription.start_date || Math.floor(Date.now() / 1000)) * 1000,
               Math.max(0, paymentLimit - 1) * (firstItem?.price.recurring?.interval_count || 1),
               firstItem?.price.recurring?.interval || "month",
             )).toISOString()
