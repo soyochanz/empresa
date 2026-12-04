@@ -52,7 +52,19 @@ function UnavailablePreview({name}:{name:string}){
  return <div className="wo wo-premium">{requesting?<OfferLanding/>:<><Header/><main className="wo-renewal"><div className="wo-renewal-orbit" aria-hidden="true"><Globe/><span/><span/></div><span className="wo-kicker">EL SIGUIENTE CAPÍTULO EMPIEZA CONTIGO</span><h1>Tu negocio merece<br/><em>una nueva web.</em></h1><p>La demo de <strong>{name}</strong> ya no está disponible.<br/>Solicita una nueva propuesta hecha para ti.</p><button className="wo-btn" onClick={()=>{setRequesting(true);window.scrollTo(0,0);}}>Solicitar mi nueva web <ArrowUpRight/></button><div className="wo-reassurance"><ShieldCheck size={18}/> Primero la ves. Si no te gusta, no pagas.</div><small>Desde 49 USD/mes · Essential: 18 meses al contratar.</small></main><Footer/></>}</div>;
 }
 function Demo(){const token=location.pathname.split('/')[2];const [demo,setDemo]=useState<any>();const [error,setError]=useState('');const [busy,setBusy]=useState(false);const [feedback,setFeedback]=useState('');const [editing,setEditing]=useState(false);const [accepted,setAccepted]=useState(false);const [saved,setSaved]=useState(false);const [contract,setContract]=useState<any>(null);const [showContract,setShowContract]=useState(false);
- const load=()=>offerApi(`/demo/${token}`).then(setDemo).catch(e=>setError(e.message));useEffect(()=>{load();},[token]);
+ const [loadAttempt,setLoadAttempt]=useState(0);
+ useEffect(()=>{
+   const controller=new AbortController();
+   let active=true;
+   setError('');
+   const timer=window.setTimeout(()=>controller.abort(),20000);
+   fetch(`/api/web-offers/demo/${encodeURIComponent(token)}`,{signal:controller.signal})
+     .then(readApiResponse).then(result=>{if(active)setDemo(result);})
+     .catch(e=>{if(active)setError(e.name==='AbortError'?'La conexión está tardando demasiado. Vuelve a intentarlo.':e.message);})
+     .finally(()=>window.clearTimeout(timer));
+   return()=>{active=false;window.clearTimeout(timer);controller.abort();};
+ },[token,loadAttempt]);
+ const load=()=>setLoadAttempt(value=>value+1);
  async function readContract(){setBusy(true);setError('');try{const c=await offerApi(`/demo/${token}/contract`,undefined,true);if(contract?.hash!==c.hash)setAccepted(false);setContract(c);setShowContract(true);}catch(e:any){setError(e.message);}finally{setBusy(false);}}
  async function checkout(){setBusy(true);setError('');try{const result=await offerApi(`/demo/${token}/checkout`,{acceptTerms:accepted,contractHash:contract?.hash},true);location.assign(result.url);}catch(e:any){setError(e.message);}finally{setBusy(false);}}
  async function revise(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');try{await offerApi(`/demo/${token}/feedback`,{feedback});setSaved(true);setEditing(false);await load();}catch(e:any){setError(e.message);}finally{setBusy(false);}}
@@ -73,7 +85,7 @@ function Demo(){const token=location.pathname.split('/')[2];const [demo,setDemo]
  </>;
  if(demo?.standalone&&demo.unavailable)return <UnavailablePreview name={demo.businessName}/>;
  if(demo?.standalone&&demo.demoUrl)return <BrandedPreview url={demo.demoUrl} name={demo.businessName}/>;
- if(!demo&&!error)return <div className="wo-branded-loading" role="status" aria-label="Cargando web"/>;
+ if(!demo)return <div className="wo-branded-loading" role={error?"alert":"status"}><span>{error||"Cargando web…"}</span>{error&&<button onClick={load}>Reintentar</button>}</div>;
  return <><Header/><main className="wo-wrap wo-demo"><h1>{demo?.businessName||'Tu próxima web.'}</h1>{error&&<p className="wo-error" role="alert">{error}</p>}{demo&&(demo.demoUrl?<DemoPreview url={demo.demoUrl} name={demo.businessName} status={demo.standalone?'Presentado por Althera':webOfferStatuses[demo.status]}>{decision}</DemoPreview>:<div className="wo-empty"><Sparkles/><h2>Estamos preparando tu propuesta.</h2></div>)}</main><Footer/></>;
 
 }

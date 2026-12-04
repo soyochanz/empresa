@@ -1,16 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion, useMotionValueEvent, useReducedMotion, useScroll, useTransform } from 'motion/react';
+import { motion, useMotionValueEvent, useReducedMotion, useScroll, useTransform, useMotionValue, useSpring } from 'motion/react';
 import { ArrowUpRight, ArrowRight, Check, Globe2, Menu, X, Search, Target, Code2, Sparkles, Instagram } from 'lucide-react';
 import { InquiryMessage, PartnerCompany, Screen } from '../types';
 import { trackWebsiteEvent } from '../utils/webAnalytics';
 import { CONSENT_EVENT, getWebsiteConsent } from '../utils/websiteConsent';
 import { landingCopy } from './landing/content';
 import { company, legalContent, legalPageIds, LegalPageId } from './landing/legalContent';
-import { saveLanguagePreference, usePublicLanguage } from './landing/usePublicLanguage';
+import { usePublicLanguage } from './landing/usePublicLanguage';
 import CookiePreferences, { OPEN_COOKIE_PREFERENCES } from './landing/CookiePreferences';
 import './LandingScreen.css';
+import './landing/LandingReference.css';
 import GrowthChart from './landing/GrowthChart';
 import SearchStory from './landing/SearchStory';
+import LanguageSelector from './landing/LanguageSelector';
 import { featuredProjects } from './landing/featuredProjects';
 
 interface LandingScreenProps {
@@ -55,12 +57,17 @@ export default function LandingScreen({ onNavigate, projects = [], partners = []
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(false);
   const hero = useRef<HTMLElement>(null);
-  const reduced = useReducedMotion();
   // The page scroll source also exists on legal routes, where there is no hero.
   const { scrollY } = useScroll();
+  const reduced = useReducedMotion();
+  const heroY = useTransform(scrollY, [0, 900], [0, 140]);
+  const heroRotate = useTransform(scrollY, [0, 900], [0, -9]);
+  const pointerX = useMotionValue(0);
+  const pointerY = useMotionValue(0);
+  const tiltX = useSpring(pointerY, { stiffness: 65, damping: 22 });
+  const tiltY = useSpring(pointerX, { stiffness: 65, damping: 22 });
   const [headerCompact, setHeaderCompact] = useState(() => window.scrollY > 40);
   useMotionValueEvent(scrollY, 'change', value => setHeaderCompact(value > 40));
-  const parallax = useTransform(scrollY, [0, 900], [0, 95]);
   const pageTracked = useRef(false);
   useEffect(() => {
     const track = () => {
@@ -97,14 +104,15 @@ export default function LandingScreen({ onNavigate, projects = [], partners = []
     finally { setSending(false); }
   };
   const openPreferences = () => window.dispatchEvent(new Event(OPEN_COOKIE_PREFERENCES));
-  return <div className="althera-landing landing-v3">
+  return <div className="althera-landing landing-v3 landing-reference">
+    <div className="lp-ambient" aria-hidden="true"><div className="lp-ambient-glow" />{Array.from({ length: 18 }, (_, i) => <i key={i} style={{ left: `${(i * 37 + 7) % 100}%`, top: `${(i * 23 + 11) % 100}%`, animationDelay: `${-i * 1.7}s`, animationDuration: `${18 + i % 7 * 3}s` }} />)}</div>
     <a className="lp-skip" href="#contenido">{t.skip}</a>
     <header className={`lp-header${headerCompact ? ' is-compact' : ' is-expanded'}`}><div className="lp-container lp-header-inner">
       <a className="lp-brand" href={legalPage ? home : '#inicio'} aria-label="Althera Solutions"><Brand /></a>
       <nav className="lp-nav" aria-label={language === 'es' ? 'Navegación principal' : 'Main navigation'}>
         {['servicios', 'proyectos', 'nosotros'].map((id, index) => <a key={id} href={section(id)}>{t.nav[index]}</a>)}
       </nav>
-      <div className="lp-language" aria-label={t.language}>{(['es', 'en'] as const).map(lang => <a key={lang} href={`/${lang}${legalPage ? `/${legalPage}` : ''}`} onClick={() => saveLanguagePreference(lang)} lang={lang} aria-label={lang === 'es' ? 'Español' : 'English'} aria-current={language === lang ? 'true' : undefined}>{lang.toUpperCase()}</a>)}</div>
+      <LanguageSelector language={language} legalPage={legalPage} />
       <a className="lp-button lp-header-cta" href={section('contacto')}>{t.talk}<ArrowUpRight size={16} /></a>
       <button className="lp-menu-toggle" aria-label={menuOpen ? t.close : t.menu} aria-expanded={menuOpen} aria-controls="lp-mobile-nav" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button>
     </div>{menuOpen && <nav id="lp-mobile-nav" className="lp-mobile-nav" aria-label={t.menu}>{['servicios', 'proyectos', 'nosotros', 'contacto'].map((id, index) => <a key={id} href={section(id)} onClick={() => setMenuOpen(false)}>{[...t.nav, t.talk][index]}<ArrowUpRight size={18} /></a>)}</nav>}</header>
@@ -117,18 +125,18 @@ export default function LandingScreen({ onNavigate, projects = [], partners = []
       {legalContent[language][legalPage].map(item => <section key={item.title}><h2>{item.title}</h2><p>{item.text}</p></section>)}
       {legalPage === 'cookies' && <button className="lp-button" onClick={openPreferences}>{t.preferences}</button>}
     </main> : <main id="contenido">
-      <section id="inicio" ref={hero} className="lp-hero lp-container">
+      <section id="inicio" ref={hero} className="lp-hero lp-container" onPointerMove={event => { if (reduced || event.pointerType !== "mouse") return; const bounds = event.currentTarget.getBoundingClientRect(); pointerX.set(((event.clientX - bounds.left) / bounds.width - .5) * 16); pointerY.set(-((event.clientY - bounds.top) / bounds.height - .5) * 12); }} onPointerLeave={() => {pointerX.set(0);pointerY.set(0);}}>
         <div className="lp-hero-depth" aria-hidden="true"><i /><i /><i /></div>
         <Reveal className="lp-hero-copy"><h1>{t.hero[0]}<br />{t.hero[1]}<br /><em>{t.hero[2]}</em></h1><p className="lp-intro">{t.intro}</p><div className="lp-actions"><a className="lp-button" href="#contacto">{t.cta}<ArrowUpRight size={18} /></a><a className="lp-text-link" href="#proyectos">{t.explore}<ArrowRight size={16} /></a></div></Reveal>
-        <motion.div className="lp-hero-visual" style={{ y: reduced ? 0 : parallax }}><img src="/landing/digital-solutions-hero.png" alt="" width="1672" height="941" fetchPriority="high" /></motion.div>
+        <motion.div className="lp-hero-visual" aria-hidden="true" style={{ y: reduced ? 0 : heroY, rotate: reduced ? 0 : heroRotate }}><div className="lp-hero-orbit lp-hero-orbit-one" /><div className="lp-hero-orbit lp-hero-orbit-two" /><div className="lp-mark-grid" /><motion.div className="lp-hero-monogram" style={{ rotateX: reduced ? 0 : tiltX, rotateY: reduced ? 0 : tiltY }}><div className="lp-digital-mark" /><img className="lp-monogram-metal" src="/althera-logo-transparent.png" width="1280" height="1280" alt="" /></motion.div><div className="lp-mark-caption"><span>ALTHERA / DIGITAL STUDIO</span><span>DESIGN · BUILD · GROW ↗</span></div></motion.div>
       </section>
-      <section className="lp-ecosystem"><div className="lp-container"><div className="lp-brand-strip"><a href="#bites"><img src="/bites-logo.png" alt="Bites" width="100" height="64" /></a><a href="https://instaremoveai.com/" target="_blank" rel="noopener noreferrer">InstaRemove<span>AI</span><ArrowUpRight size={16} /></a><a href="https://apps.apple.com/es/app/kapsely/id6759984193" target="_blank" rel="noopener noreferrer"><img className="lp-kapsely-strip" src="/landing/kapsely-onyx.png" alt="" width="36" height="36" />Kapsely<ArrowUpRight size={16} /></a><a href="#althera-os">Althera OS<ArrowUpRight size={16} /></a></div></div></section>
+      <section className="lp-ecosystem"><div className="lp-container"><div className="lp-brand-strip"><a href="#bites"><img src="/bites-logo.png" alt="Bites" width="100" height="64" /></a><a href="https://instaremoveai.com/" target="_blank" rel="noopener noreferrer"><img className="lp-instaremove-logo" src="/instaremove-logo-transparent.png" alt="InstaRemoveAI" width="2172" height="724" /><ArrowUpRight size={16} /></a><a href="https://apps.apple.com/es/app/kapsely/id6759984193" target="_blank" rel="noopener noreferrer"><img className="lp-kapsely-strip" src="/landing/kapsely-capsule-transparent.png" alt="" width="36" height="36" />Kapsely<ArrowUpRight size={16} /></a><a href="#contacto"><img className="lp-growth-logo" src="/althera-logo-transparent.png" alt="" width="44" height="48" />Growth<ArrowUpRight size={16} /></a></div></div></section>
       <SearchStory language={language} />
       <section id="nosotros" className="lp-section lp-container lp-about">
         <Reveal className="lp-about-visual"><img src="/landing/generated/bellablack-devices.webp" alt={language === 'es' ? 'Web real de Bellablack en ordenador y móvil' : 'Actual Bellablack website on a laptop and phone'} width="1536" height="1024" loading="lazy" /><a className="lp-mockup-link" href="https://www.pizzeriabellablack.com/" target="_blank" rel="noopener noreferrer">pizzeriabellablack.com<ArrowUpRight size={15} /></a></Reveal>
         <Reveal><h2>{t.aboutTitle[0]}<br /><em>{t.aboutTitle[1]}</em></h2><ul className="lp-about-points">{t.aboutPoints.map(point => <li key={point}><Check size={16} />{point}</li>)}</ul><a className="lp-text-link" href="#contacto">{t.talk}<ArrowUpRight size={18} /></a></Reveal>
       </section>
-      <section id="servicios" className="lp-section lp-services-section"><div className="lp-container"><Reveal className="lp-heading-centered"><h2>{t.servicesTitle[0]}<br /><em>{t.servicesTitle[1]}</em></h2></Reveal><div className="lp-services-grid">{t.services.map(([title, text], index) => { const Icon = serviceIcons[index]; return <Reveal key={title} delay={(index % 3) * .09}><article className={`lp-service${index === 2 ? ' lp-service-featured' : ''}`}><span className="lp-service-icon"><Icon size={29} strokeWidth={1.3} /></span><h3>{title}</h3><a href="#contacto" onClick={() => setInterest(Math.min(index, 4))} aria-label={`${t.serviceLink}: ${title}`}>{t.serviceLink}<ArrowRight size={15} /></a></article></Reveal>; })}</div></div></section>
+      <section id="servicios" className="lp-section lp-services-section"><div className="lp-container"><Reveal className="lp-heading-centered"><h2>{t.servicesTitle[0]}<br /><em>{t.servicesTitle[1]}</em></h2></Reveal><div className="lp-services-grid">{t.services.map(([title, text], index) => { const Icon = serviceIcons[index]; return <Reveal key={title} delay={(index % 3) * .09}><article className={`lp-service${index === 2 ? ' lp-service-featured' : ''}`}><span className="lp-service-icon"><Icon size={29} strokeWidth={1.3} /></span><h3>{title}</h3><p>{text}</p><a href="#contacto" onClick={() => setInterest(Math.min(index, 4))} aria-label={`${t.serviceLink}: ${title}`}>{t.serviceLink}<ArrowRight size={15} /></a></article></Reveal>; })}</div></div></section>
       <section id="identidad" className="lp-identity lp-section">
         <div className="lp-container lp-identity-grid">
           <Reveal className="lp-identity-copy">
@@ -147,12 +155,10 @@ export default function LandingScreen({ onNavigate, projects = [], partners = []
       </section>
       <section id="proyectos" className="lp-section lp-container">
         <Reveal className="lp-heading-row"><div><h2>{t.workTitle[0]}<br /><em>{t.workTitle[1]}</em></h2></div><a className="lp-text-link" href="#contacto">{t.cta}<ArrowUpRight size={18} /></a></Reveal>
-        <div className="lp-project-showcase"><Reveal className="lp-project-reveal"><div id="bites"><BrowserProject title="Bites" image="/landing/generated/bites-mockup.webp" caption={t.mockup} /><a href="#contacto" onClick={() => setInterest(5)} className="lp-text-link">{t.bitesLink}<ArrowUpRight size={18} /></a></div></Reveal><Reveal className="lp-project-reveal" delay={.12}><BrowserProject title="InstaRemoveAI" url="https://instaremoveai.com/" image="/landing/generated/instaremove-mockup.webp" /></Reveal></div>
-        <div className="lp-small-projects"><Reveal><article><h3 className="lp-kapsely-title"><img src="/landing/kapsely-onyx.png" alt="" width="64" height="64" />Kapsely</h3><a className="lp-text-link" href="https://apps.apple.com/es/app/kapsely/id6759984193" target="_blank" rel="noopener noreferrer">App Store<ArrowUpRight size={17} /></a></article></Reveal><Reveal><article id="althera-os"><h3>Althera OS</h3><a className="lp-text-link" href="#contacto">{t.talk}<ArrowUpRight size={17} /></a></article></Reveal></div>
         <div className="lp-real-projects"><div className="lp-project-showcase">{featuredProjects.map((project, index) => <Reveal key={project.url} className="lp-project-reveal" delay={(index % 2) * .1}><BrowserProject title={project.title} url={project.url} image={project.image} /></Reveal>)}</div></div>
         {partners.length > 0 && <div className="lp-partners">{partners.map(partner => <img key={partner.id} src={partner.logoUrl} alt={partner.name} width="120" height="60" loading="lazy" />)}</div>}
       </section>
-      <GrowthChart language={language} onBites={() => setInterest(5)} />
+      <div id="bites"><GrowthChart language={language} onBites={() => setInterest(5)} /></div>
       <section id="contacto" className="lp-contact lp-section"><div className="lp-container lp-contact-grid"><Reveal><h2>{t.contactTitle[0]}<br /><em>{t.contactTitle[1]}</em></h2><a className="lp-contact-email" href={`mailto:${company.email}`}>{company.email}<ArrowUpRight size={18} /></a></Reveal><Reveal>{sent ? <div className="lp-success" role="status"><Check size={32} /><h3>{t.success}</h3><p>{t.successText}</p><button className="lp-text-link" onClick={() => setSent(false)}>{t.again}<ArrowRight size={18} /></button></div> : <form className="lp-form" onSubmit={submitInquiry}><div className="lp-form-row"><label>{t.name}<input required maxLength={150} autoComplete="name" value={name} onChange={event => setName(event.target.value)} /></label><label>{t.email}<input required type="email" maxLength={254} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} /></label></div><label>{t.interest}<select value={interest} onChange={event => setInterest(Number(event.target.value))}>{t.interests.map((item, index) => <option value={index} key={item}>{item}</option>)}</select></label><label>{t.message}<textarea required rows={3} maxLength={5000} value={message} onChange={event => setMessage(event.target.value)} placeholder={t.messagePlaceholder} /></label><label className="lp-privacy-check"><input required type="checkbox" checked={privacyAccepted} onChange={event => setPrivacyAccepted(event.target.checked)} /><span>{t.privacyAccept} <a href={`/${language}/privacy`} target="_blank" rel="noopener noreferrer">{t.privacyLink}</a></span></label>{error && <p className="lp-form-error" role="alert">{t.error}</p>}<button className="lp-button" disabled={sending}>{sending ? t.sending : t.submit}<ArrowUpRight size={18} /></button></form>}</Reveal></div></section>
     </main>}
     <footer className="lp-footer"><div className="lp-footer-waves" aria-hidden="true" /><div className="lp-container"><div className="lp-footer-wordmark" aria-hidden="true">althera<span>®</span></div><div className="lp-footer-top"><div><a className="lp-brand" href={legalPage ? home : '#inicio'} aria-label="Althera Solutions"><Brand /></a><p>{t.footerLine}</p></div><nav aria-label={language === 'es' ? 'Información legal' : 'Legal information'}>{legalPageIds.map((id, index) => <a key={id} href={`/${language}/${id}`}>{t.legal[index]}</a>)}<a href="/webs">{language === 'es' ? 'Planes web' : 'Website plans'}</a><button onClick={openPreferences}>{t.preferences}</button></nav></div><div className="lp-footer-bottom"><p>© {new Date().getFullYear()} {company.name}<br />{language === 'es' ? 'Licencia y registro' : 'Licence & registration'} {company.license}<br />{company.address}</p><div><a href={`mailto:${company.email}`}>{company.email}</a><button onClick={() => onNavigate('portal', 'push')}>{t.private}<ArrowUpRight size={15} /></button></div></div></div></footer>

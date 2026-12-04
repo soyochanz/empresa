@@ -5,6 +5,8 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Screen, ClientContact, CalendarEvent, Note, Activity, ComercialAccount, ComercialLead, ColdCallingLead, Invoice, FinanceTransaction, PartnerCompany } from './types';
 import { PanelUser } from './mockData';
 import Sidebar from './components/Sidebar';
+import WorkspaceNavigation from './components/WorkspaceNavigation';
+import './components/workspaceReplica.css';
 import Header from './components/Header';
 import LoginScreen from './components/LoginScreen';
 import LandingScreen from './components/LandingScreen';
@@ -32,7 +34,7 @@ import BitesScreen from './components/BitesScreen';
 import PaymentConfirmationScreen from './components/PaymentConfirmationScreen';
 import { motion, AnimatePresence } from 'motion/react';
 import { db, supabase, checkSupabaseConnection, ConnectionStatus, invalidateSharedPipelineCache } from './supabaseClient';
-import { Bell, X, Calendar as CalendarAtom, Check, Menu, Search, Plus, AlertTriangle, Briefcase, BriefcaseBusiness, Code2, PhoneCall, Sun, Moon } from 'lucide-react';
+import { Bell, X, ChevronDown, Calendar as CalendarAtom, Check, Menu, Search, Plus, AlertTriangle, Briefcase, BriefcaseBusiness, Code2, PhoneCall, Sun, Moon } from 'lucide-react';
 import { installAuditTracking, recordAuditEvent, setAuditContext } from './utils/auditLog';
 import { isAuthorizedAdminUser } from './utils/adminAuth';
 import { getNextFinanceRecurrenceDate } from './utils/financeRecurrence';
@@ -197,8 +199,8 @@ function getPathFromScreen(screen: Screen): string {
 export default function App() {
  const [septemberGoalDismissed, setSeptemberGoalDismissed] = useState(() => localStorage.getItem('althera-september-revenue-goal-dismissed') === 'true');
  const [adminTheme, setAdminTheme] = useState<'dark' | 'light'>(() => {
-  try { return localStorage.getItem('althera_admin_theme') === 'light' ? 'light' : 'dark'; }
-  catch { return 'dark'; }
+  try { return localStorage.getItem('althera_workspace_theme') === 'dark' ? 'dark' : 'light'; }
+  catch { return 'light'; }
  });
  const [adminSidebarCollapsed, setAdminSidebarCollapsed] = useState(() => {
   try { return localStorage.getItem('althera_admin_sidebar_collapsed') === 'true'; }
@@ -223,7 +225,7 @@ export default function App() {
  }, [currentScreen]);
 
  useEffect(() => {
-  try { localStorage.setItem('althera_admin_theme', adminTheme); } catch {}
+  try { localStorage.setItem('althera_workspace_theme', adminTheme); } catch {}
  }, [adminTheme]);
 
  useEffect(() => {
@@ -237,7 +239,8 @@ export default function App() {
   const outsideAdminShell = (['landing', 'portal', 'acceso', 'comerciales_acceso', 'comerciales_panel'] as Screen[]).includes(currentScreen);
   const enablePortalLightTheme = adminTheme === 'light' && !outsideAdminShell;
   document.body.classList.toggle('admin-theme-light', enablePortalLightTheme);
-  return () => document.body.classList.remove('admin-theme-light');
+  document.body.classList.toggle('althera-workspace', !outsideAdminShell);
+  return () => document.body.classList.remove('admin-theme-light', 'althera-workspace');
  }, [adminTheme, currentScreen]);
 
  // Supabase connection and state synchronization status
@@ -2238,7 +2241,7 @@ export default function App() {
  }
 
  return (
- <div className={`admin-shell relative min-h-screen bg-[#050608] text-slate-100 flex font-sans overflow-hidden ${adminTheme === 'light' ? 'admin-theme-light' : ''}`}>
+ <div className={`admin-shell workspace-replica relative min-h-screen bg-[#050608] text-slate-100 flex font-sans overflow-hidden ${adminTheme === 'light' ? 'admin-theme-light' : ''}`}>
   
   {/* Professional app shell background */}
   <div className="absolute inset-0 -z-10 overflow-hidden pointer-events-none">
@@ -2248,7 +2251,7 @@ export default function App() {
   </div>
 
   {/* Sidebar Navigation */}
-  <Sidebar 
+  <div className="workspace-mobile-navigation"><Sidebar
   currentScreen={currentScreen} 
   onNavigate={navigateTo} 
   currentUser={currentUser}
@@ -2259,11 +2262,11 @@ export default function App() {
   onMobileClose={() => setMobileSidebarOpen(false)}
   collapsed={adminSidebarCollapsed}
   onToggleCollapsed={() => setAdminSidebarCollapsed(value => !value)}
-  />
+  /></div>
   {mobileSidebarOpen && <button aria-label="Cerrar menú" onClick={() => setMobileSidebarOpen(false)} className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm lg:hidden" />}
 
   {/* Main Content Pane wrapper */}
-  <div className={`flex-1 ml-0 flex flex-col h-screen min-w-0 overflow-hidden transition-[margin] duration-300 ${adminSidebarCollapsed ? 'lg:ml-[84px]' : 'lg:ml-[288px]'}`}>
+  <div className="workspace-frame flex-1 flex flex-col min-w-0 overflow-hidden">
   <div className="lg:hidden h-16 shrink-0 px-4 flex items-center justify-between border-b border-white/[0.07] bg-[#07080b]/95 backdrop-blur-xl z-30">
    <button onClick={() => setMobileSidebarOpen(true)} className="w-11 h-11 rounded-xl border border-white/10 bg-white/5 flex items-center justify-center" aria-label="Abrir menú">
    <Menu className="w-5 h-5" />
@@ -2278,11 +2281,11 @@ export default function App() {
    </div>
   </div>
 
-  <header className="hidden lg:flex h-[78px] shrink-0 items-center justify-between gap-6 border-b border-white/[0.07] bg-[#07080b]/75 px-7 backdrop-blur-xl">
-   <div className="min-w-0">
+  <header className="workspace-header hidden lg:flex h-[78px] shrink-0 items-center justify-between gap-6 border-b border-white/[0.07] bg-[#07080b]/75 px-7 backdrop-blur-xl">
+   <div className="workspace-brand"><button onClick={() => navigateTo('dashboard', 'none')} aria-label="Althera · Resumen"><img src="/althera-logo-transparent.png" alt=""/><strong>Althera</strong></button><span className="workspace-brand-divider"/><div className="min-w-0">
     <p className="text-[9px] font-bold uppercase tracking-[0.24em] text-[#d6b96f]">{activeMeta.eyebrow}</p>
     <h1 className="mt-1 truncate text-xl font-semibold tracking-[-.02em] text-white">{activeMeta.title}</h1>
-   </div>
+   </div></div>
    <div className="flex flex-1 items-center justify-end gap-3">
     <div className="relative w-full max-w-md">
      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -2299,19 +2302,21 @@ export default function App() {
      <Bell className="h-4 w-4" />
      {unreadCount > 0 && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-cyan-300" />}
     </button>
+    <div className="workspace-account"><span>{currentUser?.name?.slice(0,2).toUpperCase() || 'AL'}</span><div><strong>{currentUser?.name || 'Equipo Althera'}</strong><small>Administrador</small></div></div>
    </div>
   </header>
+  <WorkspaceNavigation currentScreen={currentScreen} onNavigate={navigateTo} onLogout={handleSignOutUser}/>
 
   {!septemberGoalDismissed && (
-   <div className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-amber-300/20 bg-gradient-to-r from-amber-300/[0.13] to-violet-300/[0.07] px-4 py-2.5 text-xs shadow-lg shadow-amber-950/20 lg:mx-7">
-    <div><span className="font-black text-amber-200">Objetivo septiembre · 12.705 €</span><span className="ml-2 text-slate-300">Cualquier combinación de ventas. Al alcanzarlo: 1.500 € para Carlos y 1.500 € para Nacho.</span></div>
+   <details className="workspace-objective mx-4 mt-3 rounded-2xl border border-amber-300/20 bg-gradient-to-r from-amber-300/[0.13] to-violet-300/[0.07] px-4 py-2.5 text-xs shadow-lg shadow-amber-950/20 lg:mx-7">
+    <summary>Objetivo comercial <ChevronDown className="h-3 w-3"/></summary><div className="flex items-center justify-between gap-3"><div><span className="font-black text-amber-200">Objetivo septiembre · 12.705 €</span><span className="ml-2 text-slate-300">Cualquier combinación de ventas. Al alcanzarlo: 1.500 € para Carlos y 1.500 € para Nacho.</span></div>
     <button type="button" onClick={() => { localStorage.setItem('althera-september-revenue-goal-dismissed', 'true'); setSeptemberGoalDismissed(true); }} className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white" aria-label="Cerrar objetivo"><X className="h-4 w-4" /></button>
-   </div>
+   </div></details>
   )}
 
   <UpcomingPayments contacts={contacts} {...paymentSchedule} onRefresh={()=>{paymentSchedule.refresh();void handleRefreshFinance();}} onCalendar={()=>navigateTo('calendar','none')}/>
   {/* Dynamic Screen viewport frames with slide/none transitions */}
-  <div className="flex-1 relative overflow-hidden font-sans">
+  <div className="flex-1 min-h-0 relative overflow-hidden font-sans">
    <AnimatePresence mode="wait" initial={false}>
    <motion.div
     key={currentScreen}
@@ -2320,7 +2325,7 @@ export default function App() {
     initial={transitionType === 'none' ? false : 'initial'}
     animate="animate"
     exit={transitionType === 'none' ? false : 'exit'}
-    className="absolute inset-0 w-full h-full flex flex-col admin-workspace"
+    className="absolute inset-0 w-full h-full min-h-0 flex flex-col overflow-y-auto admin-workspace"
    >
     {renderScreen(currentScreen)}
    </motion.div>

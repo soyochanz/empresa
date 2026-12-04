@@ -3204,15 +3204,15 @@ React.useEffect(() => {
  const conversionRate = activePortfolio > 0 ? Math.round((activeClients.length / activePortfolio) * 100) : 0;
 
  return (
- <div className="flex-1 min-h-[calc(100vh-80px)] xl:h-[calc(100vh-80px)] overflow-y-auto xl:overflow-hidden p-4 sm:p-5 lg:p-6 xl:p-7 flex flex-col xl:flex-row gap-5 xl:gap-6 bg-[radial-gradient(circle_at_15%_0%,rgba(59,130,246,.07),transparent_30%),radial-gradient(circle_at_100%_20%,rgba(16,185,129,.05),transparent_28%)] text-slate-100">
+ <div className="replica-crm flex-1 min-h-[calc(100vh-80px)] xl:h-[calc(100vh-80px)] overflow-y-auto xl:overflow-hidden p-4 sm:p-5 lg:p-6 xl:p-7 flex flex-col xl:flex-row gap-5 xl:gap-6 bg-[radial-gradient(circle_at_15%_0%,rgba(59,130,246,.07),transparent_30%),radial-gradient(circle_at_100%_20%,rgba(16,185,129,.05),transparent_28%)] text-slate-100">
   
   {contractContactId && <ClientContractsModal contact={contacts.find(c=>c.id===contractContactId)!} contracts={clientContracts.filter(c=>c.selectedContactId===contractContactId)} onClose={()=>setContractContactId(null)} onOpen={(contractId)=>{sessionStorage.setItem('althera-contract-request',JSON.stringify(contractId?{contractId}:{contactId:contractContactId}));setContractContactId(null);onNavigate('contratos','push');}}/>}
   {invoiceContactId && (()=>{const client=contacts.find(c=>c.id===invoiceContactId);return client?<ClientInvoicesModal key={client.id} contact={client} invoices={invoices.filter(inv=>invoiceBelongsToContact(inv,client))} transactions={transactions} onClose={()=>setInvoiceContactId(null)} onSave={onUpdateContact}/>:null;})()}
   {/* Contact List Column */}
-  <section className="flex-1 flex flex-col gap-4 min-w-0">
+  <section className="replica-crm-list flex-1 flex flex-col gap-4 min-w-0">
   
   {/* Title and Top Search Bar */}
-  <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-end rounded-[26px] border border-white/[0.07] bg-gradient-to-br from-white/[0.055] to-white/[0.018] p-5 shadow-[0_18px_55px_rgba(0,0,0,.18)]">
+  <div className="replica-crm-heading flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-end rounded-[26px] border border-white/[0.07] bg-gradient-to-br from-white/[0.055] to-white/[0.018] p-5 shadow-[0_18px_55px_rgba(0,0,0,.18)]">
    <div>
    <div className="mb-2 flex items-center gap-2 text-[9px] font-black uppercase tracking-[.24em] text-cyan-300"><BriefcaseBusiness className="h-3.5 w-3.5"/>Client intelligence</div>
    <h2 className="text-2xl sm:text-3xl font-black tracking-[-0.04em] text-white font-sans">CRM & Relaciones</h2>
@@ -3236,7 +3236,7 @@ React.useEffect(() => {
    </div>
   </div>
 
-  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+  <div className="replica-crm-kpis grid grid-cols-2 lg:grid-cols-4 gap-2.5">
    <div className="rounded-2xl border border-white/[0.07] bg-gradient-to-br from-cyan-500/[0.11] to-white/[0.018] p-3.5 sm:p-4 shadow-[0_10px_30px_rgba(0,0,0,.14)]"><div className="flex items-center justify-between"><span className="text-[8px] sm:text-[9px] font-black uppercase tracking-[.16em] text-slate-500">Cartera activa</span><UsersRound className="h-4 w-4 text-cyan-300"/></div><p className="mt-2 text-xl sm:text-2xl font-black tracking-tight text-white">{activePortfolio}</p></div>
    <div className="rounded-2xl border border-white/[0.07] bg-gradient-to-br from-blue-500/[0.11] to-white/[0.018] p-3.5 sm:p-4 shadow-[0_10px_30px_rgba(0,0,0,.14)]"><div className="flex items-center justify-between"><span className="text-[8px] sm:text-[9px] font-black uppercase tracking-[.16em] text-slate-500">Prospectos</span><Target className="h-4 w-4 text-blue-300"/></div><p className="mt-2 text-xl sm:text-2xl font-black tracking-tight text-white">{activeLeads.length}</p></div>
    <div className="rounded-2xl border border-white/[0.07] bg-gradient-to-br from-emerald-500/[0.11] to-white/[0.018] p-3.5 sm:p-4 shadow-[0_10px_30px_rgba(0,0,0,.14)]"><div className="flex items-center justify-between"><span className="text-[8px] sm:text-[9px] font-black uppercase tracking-[.16em] text-slate-500">Clientes</span><BriefcaseBusiness className="h-4 w-4 text-emerald-300"/></div><p className="mt-2 text-xl sm:text-2xl font-black tracking-tight text-white">{activeClients.length}</p></div>
@@ -3282,7 +3282,7 @@ React.useEffect(() => {
   {/* Kanban Board Container */}
   <div className="flex-1 flex flex-col min-h-0">
    {crmFilter === 'active' ? (
-   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 flex-1 min-h-0 xl:overflow-hidden">
+   <div className="replica-crm-board grid grid-cols-1 lg:grid-cols-3 gap-4 flex-1 min-h-0 xl:overflow-hidden">
     {/* Leads Column */}
     <div 
     className={`flex flex-col bg-gradient-to-b from-blue-500/[0.035] to-white/[0.018] backdrop-blur-md rounded-[26px] border border-white/[0.07] p-4 min-h-[320px] xl:min-h-0 transition-all duration-300 shadow-[0_16px_45px_rgba(0,0,0,.16)] ${

@@ -255,13 +255,13 @@ export default function DashboardScreen({
 
  const getGreeting = () => {
  const hours = new Date().getHours();
- if (hours < 12) return 'Good morning';
- if (hours < 18) return 'Good afternoon';
- return 'Good evening';
+ if (hours < 12) return 'Buenos días';
+ if (hours < 18) return 'Buenas tardes';
+ return 'Buenas noches';
  };
 
  const getFormattedDate = () => {
- return new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+ return new Date().toLocaleDateString('es-ES', { month: 'long', day: 'numeric', year: 'numeric' });
  };
 
  const handleCreateSprint = (e: React.FormEvent) => {
@@ -335,12 +335,12 @@ export default function DashboardScreen({
  }, [activities, contacts, events, leads]);
 
  return (
- <div className="p-8 space-y-8 flex-1 overflow-y-auto bg-transparent text-slate-100 relative min-h-screen dashboard-glass">
+ <div className="p-8 space-y-8 flex-1 overflow-y-auto bg-transparent text-slate-100 relative min-h-0 dashboard-glass replica-dashboard">
   
   <div className="pointer-events-none absolute inset-x-8 top-6 h-56 rounded-[28px] bg-[linear-gradient(110deg,rgba(34,211,238,.16),rgba(99,102,241,.12)_45%,rgba(16,185,129,.10))] blur-2xl opacity-70" />
 
   {/* Header Info */}
-  <div className="relative overflow-hidden rounded-[22px] border border-white/12 bg-white/[0.075] p-6 shadow-2xl shadow-black/20 backdrop-blur-2xl">
+  <div className="dashboard-intro relative overflow-hidden rounded-[22px] border border-white/12 bg-white/[0.075] p-6 shadow-2xl shadow-black/20 backdrop-blur-2xl">
   <div className="absolute inset-0 bg-[linear-gradient(120deg,rgba(255,255,255,.08),transparent_38%,rgba(34,211,238,.08))]" />
   <div className="relative flex flex-col md:flex-row md:items-end justify-between gap-5">
   <div className="max-w-3xl">
@@ -371,7 +371,7 @@ export default function DashboardScreen({
   </div>
 
   {/* Stats Row */}
-  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+  <div className="dashboard-kpis grid grid-cols-1 md:grid-cols-3 gap-6">
   
   {/* Active Projects */}
   <div className="relative overflow-hidden bg-white/[0.075] backdrop-blur-2xl p-6 rounded-3xl flex items-center justify-between border border-white/12 hover:border-cyan-300/40 hover:shadow-lg hover:shadow-cyan-500/10 transition-all group">
@@ -381,7 +381,7 @@ export default function DashboardScreen({
    <h3 className="text-3xl font-bold text-white tracking-tight">{activeProjects}</h3>
    <p className="text-[10px] text-emerald-400 mt-2 flex items-center gap-1">
     <TrendingUp className="w-3.5 h-3.5" />
-    <span>2 from last week</span>
+    <span>Vista general de proyectos</span>
    </p>
    </div>
    <div className="w-12 h-12 rounded-xl bg-cyan-400/10 flex items-center justify-center text-cyan-300 border border-cyan-300/20 shadow-md">
@@ -418,14 +418,14 @@ export default function DashboardScreen({
   </div>
 
   {/* 6-Month Leads and Conversions Bar Chart Card */}
-  <div className="relative overflow-hidden bg-white/[0.07] backdrop-blur-2xl p-6 rounded-3xl border border-white/12 hover:border-cyan-300/25 transition-all duration-300 shadow-2xl shadow-black/20">
+  <div className="dashboard-overview-chart relative overflow-hidden bg-white/[0.07] backdrop-blur-2xl p-6 rounded-3xl border border-white/12 hover:border-cyan-300/25 transition-all duration-300 shadow-2xl shadow-black/20">
   <div className="absolute inset-0 bg-[radial-gradient(circle_at_12%_0%,rgba(34,211,238,.13),transparent_30%),radial-gradient(circle_at_88%_20%,rgba(16,185,129,.11),transparent_28%)]" />
   <div className="relative">
   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
    <div>
    <h4 className="font-sans font-bold text-sm flex items-center gap-2 text-white">
     <TrendingUp className="w-4 h-4 text-emerald-400" />
-    <span>Evolucion de captacion y conversiones</span>
+    <span>Captación y conversiones</span>
    </h4>
    <p className="text-slate-400 text-[11px] mt-0.5 font-sans">
     Comparativa de nuevos leads captados contra conversiones finales a clientes consolidados.
@@ -468,16 +468,16 @@ export default function DashboardScreen({
     <Bar 
     name="Nuevos Leads" 
     dataKey="leads" 
-    fill="#22d3ee" 
-    radius={[8, 8, 0, 0]} 
-    maxBarSize={32}
+    fill="#b7a5e9"
+    radius={[18, 18, 18, 18]}
+    maxBarSize={56}
     />
     <Bar 
     name="Conversiones" 
     dataKey="conversions" 
-    fill="#34d399" 
-    radius={[8, 8, 0, 0]} 
-    maxBarSize={32}
+    fill="#ded5f2"
+    radius={[18, 18, 18, 18]}
+    maxBarSize={56}
     />
    </BarChart>
    </ResponsiveContainer>
@@ -486,7 +486,7 @@ export default function DashboardScreen({
   </div>
 
   {/* Main Container - Asymmetric list layout with sidebar */}
-  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+  <div className="dashboard-detail-grid grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
   
   {/* Left column: Calendario & Notas previews (8/12 space) */}
   <div className="lg:col-span-8 space-y-6">
@@ -496,7 +496,7 @@ export default function DashboardScreen({
    <div className="px-6 py-4.5 border-b border-white/8 flex items-center justify-between bg-white/[0.04]">
     <h4 className="font-sans font-semibold text-sm flex items-center gap-2 text-white">
     <Calendar className="w-4 h-4 text-blue-400" />
-    <span>Proximas citas</span>
+    <span>Próximas citas</span>
     </h4>
     
     {/* TARGETED BUTTON - View Full Calendar (navigates via 'push') */}
@@ -510,7 +510,7 @@ export default function DashboardScreen({
 
    <div className="p-6 space-y-4 max-h-[340px] overflow-y-auto">
     {upcomingMeetings.length === 0 ? (
-    <p className="text-xs text-slate-500 font-light py-8 text-center">No hay eventos programados proximamente.</p>
+    <p className="text-xs text-slate-500 font-light py-8 text-center">No hay eventos programados próximamente.</p>
     ) : (
     upcomingMeetings.map((ev) => {
      let badgeColor = "bg-blue-500/20 text-blue-400 border-blue-500/20";
