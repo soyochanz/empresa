@@ -1901,6 +1901,18 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  return { attempted: dueTransactions.length, inserted: data?.length || 0 };
  },
 
+ async savePayrollMonth(payment: FinanceTransaction, existing?: FinanceTransaction): Promise<void> {
+  if(!payment.recurrenceSourceId?.startsWith('payroll_employee_') || payment.isRecurring || payment.type!=='expense' || !Number.isFinite(payment.amount) || payment.amount<=0) throw new Error('Nómina no válida.');
+  if(!existing){await this.insertFinanceTransaction(payment);return;}
+  if(existing.status==='paid') throw new Error('Esta nómina ya está pagada.');
+  const description=this._encodeDescription(payment.description,{...payment});
+  const {data,error}=await supabase.from('finance_transactions').update({amount:payment.amount,date:payment.date,status:payment.status,description})
+   .eq('id',existing.id).eq('status',existing.status).eq('amount',existing.amount).eq('isRecurring',false).select('id').maybeSingle();
+  if(error)throw error;
+  if(!data)throw new Error('La nómina ha cambiado o ya está pagada. Actualiza la lista.');
+  invalidateCache('finance_transactions');
+ },
+
  async registerManualFinanceRecurrence(payment: FinanceTransaction, existing?: FinanceTransaction): Promise<void> {
  if (!isManualFinanceRecurrence({ ...payment, isRecurring: true }) || !payment.recurrenceSourceId) {
   throw new Error('Esta cuota no admite registro manual.');

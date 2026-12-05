@@ -929,6 +929,17 @@ async function markStripeInvoiceAsFailed(invoice: Stripe.Invoice): Promise<{ upd
   if (!invoiceId) return { updated: false, reason: "missing_invoice_id" };
   if (!subscriptionId) return { updated: false, reason: "not_subscription_invoice" };
 
+  // An attempted open invoice can be an asynchronous SEPA payment, not a failure.
+  // Re-read current payment state so stale failure events cannot overwrite a retry.
+  const currentInvoice = await stripe.invoices.retrieve(invoiceId);
+  if(currentInvoice.status==='paid') return {updated:false,reason:'invoice_already_paid'};
+  const attempts = await stripe.invoicePayments.list({invoice:invoiceId,limit:100});
+  const latest = [...attempts.data].sort((a,b)=>b.created-a.created)[0];
+  const paymentIntent = latest?.payment?.payment_intent;
+  if(!paymentIntent) return {updated:false,reason:'no_confirmed_failure'};
+  const intent = typeof paymentIntent==='string' ? await stripe.paymentIntents.retrieve(paymentIntent) : paymentIntent;
+  if(!(intent.status==='requires_payment_method'&&intent.last_payment_error)) return {updated:false,reason:'payment_not_failed'};
+
   const subscription = await stripe.subscriptions.retrieve(subscriptionId);
   const invoiceMetadata = (invoice as any).subscription_details?.metadata || {};
   const stripePlanId = subscription.metadata?.stripePlanId || invoiceMetadata.stripePlanId || invoice.metadata?.stripePlanId || "";

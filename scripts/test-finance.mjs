@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const tests = [
+ 'test-payroll-ledger.ts',
  'test-wio-treasury.ts',
  'test-company-fiscal-profile.ts',
  'test-future-installments.ts',

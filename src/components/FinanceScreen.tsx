@@ -1,3 +1,5 @@
+import Payroll from './Payroll';
+import {stripeLedgerState} from '../utils/stripeLedgerState';
 import WioTreasuryCard from './WioTreasuryCard';
 import {wioTreasury} from '../utils/wioTreasury';
 import CompanyFiscalSettings from './CompanyFiscalSettings';
@@ -569,8 +571,8 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  const rankableComercialesList = getRankableCommercials(comercialesList);
  const recurrenceRegistrationInFlight = useRef(new Set<string>());
  const [registeringRecurrences, setRegisteringRecurrences] = useState<Set<string>>(new Set());
- // Navigation tabs: 'fiscal' | 'transactions' | 'forecast' | 'recurring' | 'invoices' | 'stripe' | 'comerciales'
- const [activeTab, setActiveTab] = useState<'fiscal' | 'transactions' | 'forecast' | 'recurring' | 'invoices' | 'stripe' | 'comerciales' | 'upcoming' | 'expenses'>('transactions');
+ // Navigation tabs: 'payroll' | 'fiscal' | 'transactions' | 'forecast' | 'recurring' | 'invoices' | 'stripe' | 'comerciales'
+ const [activeTab, setActiveTab] = useState<'payroll' | 'fiscal' | 'transactions' | 'forecast' | 'recurring' | 'invoices' | 'stripe' | 'comerciales' | 'upcoming' | 'expenses'>('transactions');
  const [recurringGroup, setRecurringGroup] = useState<'subscriptions' | 'installments' | 'manual' | 'pending'>('subscriptions');
  const [quickCreateOpen, setQuickCreateOpen] = useState(false);
  const [quickServiceClientId, setQuickServiceClientId] = useState('');
@@ -1597,11 +1599,12 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  };
 
  // Calculations for transactions
- const nonRecurringTransactions = transactions.filter(transaction => !transaction.isRecurring && !transaction.excludedFromLedger);
+ const stripeIndex = React.useMemo(()=>indexStripePayments(stripeFinanceOverview?.paymentDetails || []),[stripeFinanceOverview]);
+ const nonRecurringTransactions = transactions.filter(transaction => !transaction.isRecurring && !transaction.excludedFromLedger).map(t=>stripeLedgerState(t,stripeIndex));
  // La bitácora solo anticipa cuotas divididas. Los cobros recurrentes viven
  // en Recurrencias/Previsión hasta que Stripe confirma el cobro o el fallo.
  const ledgerTransactions = nonRecurringTransactions.filter(transaction =>
-  transaction.status !== 'pending' || Boolean(getTransactionInstallment(transaction))
+  transaction.status !== 'pending' || transaction.stripeProcessing || Boolean(getTransactionInstallment(transaction))
  );
 
  const analyticsMonthKey = getMonthKey(new Date());
@@ -3338,7 +3341,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  };
 
  // Transaction selection and calculations
- const stripeIndex = React.useMemo(()=>indexStripePayments(stripeFinanceOverview?.paymentDetails || []),[stripeFinanceOverview]);
+
  const stripeDetailsFor = (t:FinanceTransaction) => stripeIndex.get(t.stripeInvoiceId || '') || stripeIndex.get(t.stripeCheckoutSessionId || '') || stripeIndex.get(t.id) || [];
  const stripeQuery = txSearch.trim().toLowerCase();
  const searchingStripeId = /^(pi_|ch_|py_|cs_|in_)/.test(stripeQuery);
@@ -3598,7 +3601,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   <div className="finance-tabs-shell flex flex-col gap-3 border-b border-white/5 pb-3 pt-2 lg:flex-row lg:items-center lg:justify-between">
   <div className="finance-tab-scroll min-w-0 flex-1 overflow-x-auto pb-1">
   <div role="tablist" aria-label="Secciones de finanzas" className="finance-tab-list flex min-w-max items-center gap-1.5 rounded-2xl border border-white/[0.07] p-1.5">
-   {([['transactions','Bitácora'],['upcoming','Cobros'],['expenses','Pagos'],['forecast','Previsión'],['comerciales','Equipo'],['invoices','Facturas'],['fiscal','Ajustes fiscales']] as const).map(([key,label])=><button key={key} type="button" role="tab" aria-selected={activeTab===key} onClick={()=>setActiveTab(key)} className={`finance-tab ${activeTab===key?'is-active':''}`}>{label}</button>)}
+   {([['transactions','Bitácora'],['upcoming','Cobros'],['expenses','Pagos'],['payroll','Nóminas'],['forecast','Previsión'],['comerciales','Equipo'],['invoices','Facturas'],['fiscal','Ajustes fiscales']] as const).map(([key,label])=><button key={key} type="button" role="tab" aria-selected={activeTab===key} onClick={()=>setActiveTab(key)} className={`finance-tab ${activeTab===key?'is-active':''}`}>{label}</button>)}
   </div>
   </div>
 
@@ -3612,12 +3615,13 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
     `${stripePlans.length} planes Stripe · ${unpaidStripeRecurrences.length} pendientes sin contabilizar · ${manualRecurring.length} manuales`
     : activeTab === 'stripe' ?
     `Pasarela Stripe Integrada & Activa`
-    : activeTab === 'invoices' ? `${invoices.length} facturas` : activeTab === 'upcoming' ? 'Cobros de clientes' : activeTab === 'fiscal' ? 'Datos fiscales de la empresa' : `${comercialesList.length} representantes comerciales`}
+    : activeTab === 'invoices' ? `${invoices.length} facturas` : activeTab === 'upcoming' ? 'Cobros de clientes' : activeTab === 'payroll' ? 'Nóminas mensuales' : activeTab === 'fiscal' ? 'Datos fiscales de la empresa' : `${comercialesList.length} representantes comerciales`}
   </span>
   </div>
 
   {activeTab === 'upcoming' && <UpcomingPayments inline {...paymentAgenda} contacts={contacts} onRefresh={() => {paymentAgenda.refresh(); void db.getFinanceTransactions().then(setTransactions).catch(() => showToast('Actualiza Finanzas para cargar el cobro registrado.', true)); void onRefreshFinance?.();}} onCalendar={() => onNavigate?.('calendar', 'push')} />}
   {activeTab === 'fiscal' && <CompanyFiscalSettings />}
+  {activeTab === 'payroll' && <Payroll transactions={transactions} onRefresh={async()=>{setTransactions(await db.getFinanceTransactions());paymentAgenda.refresh();}} />}
   {activeTab === 'expenses' && <CompanyPayments transactions={transactions} contacts={contacts} onRefresh={()=>{void db.getFinanceTransactions().then(setTransactions);paymentAgenda.refresh();}} />}
   {/* Monthly income forecast */}
   {activeTab === 'forecast' && selectedForecast && (
@@ -3953,11 +3957,11 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
        </td>
        <td className="min-w-[112px] whitespace-nowrap p-3 text-left align-middle">
        <span className={`whitespace-nowrap font-mono text-[11px] font-black tracking-tight ${linkedInv ? 'text-blue-400' : t.type === 'income' ? 'text-emerald-400' : 'text-rose-400'}`}>
-        {t.type === 'income' ? '+' : '-'}{t.amount.toLocaleString('es-ES', { minimumFractionDigits: 2 })} €
+        {t.type === 'income' ? '+' : '-'}{t.amount.toLocaleString('es-ES', { style:'currency', currency:t.currency||'EUR' })}
        </span>
        </td>
        <td className="p-3 text-left align-middle">
-       {t.status === 'paid' ? (
+       {t.stripeProcessing ? (<span className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-400/10 px-2.5 text-xs font-bold text-sky-500" title="Pago iniciado en Stripe; pendiente de confirmación. No cuenta como cobrado."><Clock className="h-3 w-3" />Iniciado</span>) : t.status === 'paid' ? (
        <button
         onClick={() => handleToggleTransactionStatus(t)}
         className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.08] px-2.5 font-mono text-[8px] font-black uppercase tracking-wide text-emerald-300 transition hover:border-amber-400/20 hover:bg-amber-400/[0.07] hover:text-amber-300"
