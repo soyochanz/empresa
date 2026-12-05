@@ -1,6 +1,7 @@
 import {StrictMode, Suspense, lazy} from 'react';
 import {createRoot} from 'react-dom/client';
 import PublicApp from './PublicApp';
+import PanelLoader from './components/PanelLoader';
 import { isPublicEntry } from './utils/publicEntry';
 const PrivateApp = lazy(() => import('./PrivateApp'));
 const publicEntry = isPublicEntry(window.location.pathname, window.location.search, window.location.hash);
@@ -26,6 +27,6 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
 
 createRoot(document.getElementById('root')!).render(
  <StrictMode>
- {publicEntry ? <PublicApp /> : <Suspense fallback={<div role="status" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#090c0b', color: '#d6bd83' }}>Cargando área privada…</div>}><PrivateApp /></Suspense>}
+ {publicEntry ? <PublicApp /> : <Suspense fallback={<PanelLoader />}><PrivateApp /></Suspense>}
  </StrictMode>,
 );

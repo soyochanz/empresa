@@ -1,3 +1,4 @@
+import PanelLoader from './components/PanelLoader';
 import {buildPaymentSchedule,isNonCustomerIncome} from './utils/paymentSchedule';
 import {isOpenClientCharge} from './utils/clientBalance';
 import { authenticatedFetch } from './utils/authenticatedFetch';
@@ -225,7 +226,8 @@ export default function App() {
  }, [currentScreen]);
 
  useEffect(() => {
-  try { localStorage.setItem('althera_workspace_theme', adminTheme); } catch {}
+  try { localStorage.setItem('althera_workspace_theme', adminTheme);
+  document.documentElement.dataset.panelTheme = adminTheme; } catch {}
  }, [adminTheme]);
 
  useEffect(() => {
@@ -2112,14 +2114,7 @@ export default function App() {
  }
 
  if (!authReady && window.location.pathname.startsWith('/admin')) {
- return (
-  <div className="min-h-screen w-full bg-[#020204] flex items-center justify-center text-slate-300">
-  <div className="flex flex-col items-center gap-3" role="status" aria-live="polite">
-   <div className="w-7 h-7 rounded-full border-2 border-amber-400/25 border-t-amber-400 animate-spin" />
-   <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-slate-500">Validando sesión segura</span>
-  </div>
-  </div>
- );
+ return <PanelLoader />;
  }
 
  if (currentScreen === 'landing') {

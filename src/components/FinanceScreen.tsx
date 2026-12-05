@@ -28,7 +28,7 @@ import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContaine
 import { FinanceTransaction, Invoice, ClientContact, Screen, InvoiceItem, ComercialAccount } from '../types';
 import { db, invalidateSharedPipelineCache, supabase } from '../supabaseClient';
 import { countUniqueInitialSales, getRankableCommercials, getUniqueInitialSales } from '../utils/salesRewards';
-import { buildInvoiceHtml, downloadInvoicePdf } from '../utils/invoiceHtml';
+import { buildInvoiceHtml, downloadInvoicePdf, createInvoicePdf } from '../utils/invoiceHtml';
 import { getNextInvoiceNumber } from '../utils/invoiceNumber';
 import { clearInvoicePrefill, peekInvoicePrefill, resolveInvoiceClientData } from '../utils/invoicePrefill';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
@@ -573,6 +573,8 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  const [registeringRecurrences, setRegisteringRecurrences] = useState<Set<string>>(new Set());
  // Navigation tabs: 'payroll' | 'fiscal' | 'transactions' | 'forecast' | 'recurring' | 'invoices' | 'stripe' | 'comerciales'
  const [activeTab, setActiveTab] = useState<'payroll' | 'fiscal' | 'transactions' | 'forecast' | 'recurring' | 'invoices' | 'stripe' | 'comerciales' | 'upcoming' | 'expenses'>('transactions');
+ const [teamSection, setTeamSection] = useState<'commercials' | 'payroll'>('commercials');
+ const [invoiceBatch, setInvoiceBatch] = useState<string | null>(null);
  const [recurringGroup, setRecurringGroup] = useState<'subscriptions' | 'installments' | 'manual' | 'pending'>('subscriptions');
  const [quickCreateOpen, setQuickCreateOpen] = useState(false);
  const [quickServiceClientId, setQuickServiceClientId] = useState('');
@@ -1908,7 +1910,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   : existingTransaction?.isInitialSale;
  const payload: FinanceTransaction = {
   ...existingTransaction,
-  currency: existingTransaction?.currency || selectedTransactionInvoice?.currency || invCurrency,
+  currency: selectedTransactionInvoice?.currency || invCurrency,
   id: isEditingTx && editingTxId ? editingTxId : 'tx_' + Date.now(),
   createdAt: existingTransaction?.createdAt || new Date().toISOString(),
   type: txType,
@@ -2024,8 +2026,8 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  setTxType('income');
  setTxCategory('Desarrollo');
  setTxAmount('');
- setInvCurrency('EUR');
- setTxDate(new Date().toISOString().split('T')[0]);
+ setInvCurrency('AED');
+ setTxDate(toFinanceDateKey(new Date()));
  setTxDescription('');
  setTxIsRecurring(false);
  setTxPeriod('monthly');
@@ -2940,7 +2942,28 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  };
 
  // Compile and trigger a local file download of the Invoice represented in clean self-contained HTML
- const handleDownloadInvoiceHtml = async (inv: Invoice) => {
+ const downloadCompanyInvoices = async (key: string, rows: Invoice[]) => {
+  if (invoiceBatch) return;
+  setInvoiceBatch(key);
+  try {
+   const {default: JSZip} = await import('jszip');
+   const zip = new JSZip();
+   for (const [index, invoice] of rows.entries()) {
+    const blob = await handleDownloadInvoiceHtml(invoice, true);
+    if (!blob) throw new Error(`No se pudo generar ${invoice.id}`);
+    zip.file(`${index+1}-${invoice.id.replace(/[^a-zA-Z0-9_-]/g,'_')}.pdf`, blob);
+   }
+   const blob = await zip.generateAsync({type:'blob'});
+   const url = URL.createObjectURL(blob), link = document.createElement('a');
+   link.href=url; link.download=`Facturas-${rows[0].clientName.replace(/[^a-zA-Z0-9_-]/g,'_')}.zip`;
+   document.body.appendChild(link); link.click(); link.remove();
+   setTimeout(()=>URL.revokeObjectURL(url),60000);
+   showToast(`${rows.length} facturas descargadas en ZIP.`);
+  } catch(error) { showToast(`No se pudo completar la descarga: ${(error as Error).message}`,true); }
+  finally {setInvoiceBatch(null);}
+ };
+
+ const handleDownloadInvoiceHtml = async (inv: Invoice, asBlob = false) => {
  const filename = `Factura_${inv.id}_${inv.clientName.replace(/\s+/g, '_')}.pdf`;
  const invoiceTransactionIds = new Set(
   inv.items.flatMap(item => [item.pendingTxId, item.id]).filter((id): id is string => Boolean(id))
@@ -3295,6 +3318,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   }
  });
 
+ if (asBlob) return createInvoicePdf(htmlContent, filename);
  await downloadInvoicePdf(htmlContent, filename);
 
  // Show toast message
@@ -3601,7 +3625,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   <div className="finance-tabs-shell flex flex-col gap-3 border-b border-white/5 pb-3 pt-2 lg:flex-row lg:items-center lg:justify-between">
   <div className="finance-tab-scroll min-w-0 flex-1 overflow-x-auto pb-1">
   <div role="tablist" aria-label="Secciones de finanzas" className="finance-tab-list flex min-w-max items-center gap-1.5 rounded-2xl border border-white/[0.07] p-1.5">
-   {([['transactions','Bitácora'],['upcoming','Cobros'],['expenses','Pagos'],['payroll','Nóminas'],['forecast','Previsión'],['comerciales','Equipo'],['invoices','Facturas'],['fiscal','Ajustes fiscales']] as const).map(([key,label])=><button key={key} type="button" role="tab" aria-selected={activeTab===key} onClick={()=>setActiveTab(key)} className={`finance-tab ${activeTab===key?'is-active':''}`}>{label}</button>)}
+   {([['transactions','Bitácora'],['upcoming','Cobros'],['expenses','Pagos'],['forecast','Previsión'],['comerciales','Equipo'],['invoices','Facturas'],['fiscal','Ajustes fiscales']] as const).map(([key,label])=><button key={key} type="button" role="tab" aria-selected={activeTab===key} onClick={()=>setActiveTab(key)} className={`finance-tab ${activeTab===key?'is-active':''}`}>{label}</button>)}
   </div>
   </div>
 
@@ -3621,7 +3645,8 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
 
   {activeTab === 'upcoming' && <UpcomingPayments inline {...paymentAgenda} contacts={contacts} onRefresh={() => {paymentAgenda.refresh(); void db.getFinanceTransactions().then(setTransactions).catch(() => showToast('Actualiza Finanzas para cargar el cobro registrado.', true)); void onRefreshFinance?.();}} onCalendar={() => onNavigate?.('calendar', 'push')} />}
   {activeTab === 'fiscal' && <CompanyFiscalSettings />}
-  {activeTab === 'payroll' && <Payroll transactions={transactions} onRefresh={async()=>{setTransactions(await db.getFinanceTransactions());paymentAgenda.refresh();}} />}
+  {activeTab === 'comerciales' && <div className="finance-team-tabs" role="tablist" aria-label="Equipo"><button role="tab" aria-selected={teamSection==='commercials'} onClick={()=>setTeamSection('commercials')}>Comerciales</button><button role="tab" aria-selected={teamSection==='payroll'} onClick={()=>setTeamSection('payroll')}>Nóminas</button></div>}
+  {activeTab === 'comerciales' && teamSection === 'payroll' && <Payroll transactions={transactions} onRefresh={async()=>{setTransactions(await db.getFinanceTransactions());paymentAgenda.refresh();}} />}
   {activeTab === 'expenses' && <CompanyPayments transactions={transactions} contacts={contacts} onRefresh={()=>{void db.getFinanceTransactions().then(setTransactions);paymentAgenda.refresh();}} />}
   {/* Monthly income forecast */}
   {activeTab === 'forecast' && selectedForecast && (
@@ -4796,19 +4821,25 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
    </div>
 
    {/* Large layout bento or grid of Invoices */}
-   <div className="finance-invoice-cards grid grid-cols-1 md:grid-cols-2 gap-4 font-sans">
+   <div className="invoice-company-list">
    {filteredInvoices.length === 0 ? (
     <div className="col-span-full py-16 text-center text-slate-500 text-xs bg-slate-900/10 rounded-3xl border border-white/5 font-light">
     No se encontraron facturas registradas.
     </div>
    ) : (
-    filteredInvoices.map((inv) => {
+    Object.entries<Invoice[]>(filteredInvoices.reduce<Record<string, Invoice[]>>((groups, inv) => {
+     const key = inv.clientId || inv.clientEmail?.toLowerCase() || inv.clientName.trim().toLowerCase();
+     (groups[key] ||= []).push(inv); return groups;
+    }, {})).map(([companyKey, companyInvoices]) => <section className="invoice-company" key={companyKey}>
+     <div className="invoice-company-heading"><div><h3>{contacts.find(c=>c.id===companyKey)?.company || companyInvoices[0].clientName}</h3><span>{companyInvoices.length} facturas en esta vista</span></div><button disabled={invoiceBatch!==null} onClick={()=>void downloadCompanyInvoices(companyKey, invoices.filter(inv => (inv.clientId || inv.clientEmail?.toLowerCase() || inv.clientName.trim().toLowerCase()) === companyKey))}><Download size={16}/>{invoiceBatch===companyKey?'Preparando ZIP…':'Descargar todas (ZIP)'}</button></div>
+     {companyInvoices.map((inv) => {
     const cardStyles = getInvoiceCardStyles(inv.color);
     const pendingItems = inv.items.filter(item => item.isPending);
     const isFullyPaid = inv.status === 'paid' || pendingItems.length === 0;
     return (
-     <div 
-     key={inv.id}
+     <details className="invoice-compact" key={inv.id}>
+      <summary><span><strong>{inv.id}</strong><small>{inv.date}{inv.alias ? ` · ${inv.alias}` : ''}</small></span><span className={`invoice-status status-${inv.status}`}>{({paid:'Pagada',sent:'Enviada',draft:'Borrador',overdue:'Vencida',cancelled:'Anulada'} as Record<string,string>)[inv.status] || inv.status}</span><strong>{new Intl.NumberFormat('es-ES',{style:'currency',currency:inv.currency||'EUR'}).format(inv.total)}</strong><span className="invoice-expand">Ver detalles</span></summary>
+     <div
      onClick={() => setPreviewInvoice(inv)}
      className={`${cardStyles.bg} backdrop-blur-md p-5 rounded-3xl flex flex-col justify-between transition-all duration-300 hover:shadow-xl hover:-translate-y-0.5 group cursor-pointer text-left relative overflow-hidden`}
      >
@@ -4853,7 +4884,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
 
      <div className="pt-1 flex items-center justify-between">
       <span className="text-[10px] text-slate-500 font-light">{inv.items.length} conceptos detallados</span>
-      <span className="text-sm font-bold text-white font-mono">{inv.total.toLocaleString('es-ES', { minimumFractionDigits: 2 })} €</span>
+      <span className="text-sm font-bold text-white font-mono">{new Intl.NumberFormat('es-ES', {style:'currency',currency:inv.currency||'EUR'}).format(inv.total)}</span>
      </div>
 
      {/* Concept-by-concept interactive list inside card */}
@@ -4887,7 +4918,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
        </div>
        <div className="flex items-center gap-1 shrink-0">
         <span className="font-mono text-[9px] text-slate-400">
-        {it.total.toLocaleString('es-ES')}€
+        {it.total.toLocaleString('es-ES')} {inv.currency || 'EUR'}
         </span>
         {it.isPending ? (
         <span className="text-[7px] uppercase font-mono font-bold bg-amber-500/10 border border-amber-500/20 px-1 py-0.2 rounded text-amber-400">
@@ -4946,9 +4977,9 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      </div>
      </div>
 
-    </div>
+    </div></details>
     );
-    })
+    })}</section>)
    )}
    </div>
   </div>
@@ -5311,7 +5342,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   </div>
   )}
 
-  {activeTab === 'comerciales' && <CommercialPayments accounts={rankableComercialesList} transactions={transactions} contacts={contacts} onSaved={()=>{void db.getFinanceTransactions().then(setTransactions);onRefreshFinance?.();}}/>}
+  {activeTab === 'comerciales' && teamSection === 'commercials' && <CommercialPayments accounts={rankableComercialesList} transactions={transactions} contacts={contacts} onSaved={()=>{void db.getFinanceTransactions().then(setTransactions);onRefreshFinance?.();}}/>}
 
   <div className="finance-quick-create fixed bottom-6 right-6 z-[80] flex flex-col items-end gap-3 print:hidden">
    {quickCreateOpen && (
@@ -5404,8 +5435,8 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
 
   {/* MODAL WINDOW 1: ADD/EDIT FINANCE TRANSACTION */}
   {isTxModalOpen && (
-  <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-   <div className="bg-slate-900 border border-white/10 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl relative text-left">
+  <div className="transaction-dialog-overlay">
+   <div role="dialog" aria-modal="true" aria-label="Registrar transacción" className="transaction-dialog">
    <div className="absolute inset-x-0 -top-px h-px bg-gradient-to-r from-transparent via-emerald-500/30 to-transparent" />
    
    <div className="p-5 border-b border-white/5 flex justify-between items-center bg-white/[0.01]">
@@ -5458,10 +5489,10 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
 
     {/* Amount Input */}
     <div className="space-y-1">
-    <label className="text-[10px] uppercase font-mono text-slate-400 font-semibold block">Importe (€)</label>
+    <label className="text-[10px] uppercase font-mono text-slate-400 font-semibold block">Importe ({invCurrency})</label>
     <div className="relative">
      <div className="absolute inset-y-0 left-3 flex items-center pointer-events-none text-slate-500 text-xs font-mono">
-     EUR
+     {invCurrency}
      </div>
      <input
      type="number"
@@ -5519,6 +5550,8 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      <div className="space-y-1">
       <label className="text-[10px] uppercase font-mono text-slate-400 font-semibold block">Divisa</label>
       <select
+       aria-label="Divisa de la transacción"
+       disabled={Boolean(txInvoiceId)}
        value={invCurrency}
        onChange={(e) => setInvCurrency(e.target.value as NonNullable<Invoice['currency']>)}
        className="w-full bg-slate-950 border border-white/10 rounded-xl py-2 px-3 text-xs text-slate-100"
@@ -5614,13 +5647,13 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
     <label className="text-[10px] uppercase font-mono text-slate-400 font-semibold block">Vincular a Factura (Opcional)</label>
     <select
      value={txInvoiceId}
-     onChange={(e) => setTxInvoiceId(e.target.value)}
+     onChange={(e) => { setTxInvoiceId(e.target.value); const linked = invoices.find(inv => inv.id === e.target.value); if (linked) setInvCurrency(linked.currency || 'EUR'); }}
      className="w-full bg-slate-950 border border-white/10 rounded-xl py-2 px-3 text-xs text-slate-100 focus:outline-none cursor-pointer"
     >
      <option value="">-- Sin Vincular / General --</option>
      {invoices.map((inv) => (
      <option key={inv.id} value={inv.id}>
-      {inv.id} - {inv.clientName} ({inv.total.toLocaleString('es-ES')} €)
+      {inv.id} - {inv.clientName} ({inv.total.toLocaleString('es-ES')} {inv.currency || 'EUR'})
      </option>
      ))}
     </select>

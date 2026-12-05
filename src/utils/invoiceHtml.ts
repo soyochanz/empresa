@@ -137,10 +137,9 @@ export const buildInvoiceHtml = (invoice: Invoice, options: InvoiceHtmlOptions =
 </html>`;
 };
 
-export const downloadInvoicePdf = async (html: string, filename: string): Promise<void> => {
+export const createInvoicePdf = async (html: string, filename: string): Promise<Blob> => {
  if (html.includes('data-invoice-invalid="true"')) {
-  window.alert('No se ha generado el PDF porque los importes no cuadran. Abre el editor de la factura y revisa sus conceptos.');
-  return;
+  throw new Error('Los importes de la factura no cuadran. Revisa sus conceptos antes de descargarla.');
  }
  const parsed = new DOMParser().parseFromString(html, 'text/html');
  const host = document.createElement('div');
@@ -173,8 +172,17 @@ export const downloadInvoicePdf = async (html: string, filename: string): Promis
    jsPDF: pdfOptions,
    pagebreak: { mode: ['css'] }
   };
-  await html2pdf().set(exportOptions).from(host.querySelector<HTMLElement>('.invoice') || host).save();
+  return await html2pdf().set(exportOptions).from(host.querySelector<HTMLElement>('.invoice') || host).outputPdf('blob');
  } finally {
   host.remove();
  }
+};
+
+export const downloadInvoicePdf = async (html: string, filename: string): Promise<void> => {
+ const blob = await createInvoicePdf(html, filename);
+ const url = URL.createObjectURL(blob);
+ const link = document.createElement('a');
+ link.href = url; link.download = filename.replace(/\.html?$/i, '.pdf');
+ document.body.appendChild(link); link.click(); link.remove();
+ setTimeout(() => URL.revokeObjectURL(url), 60000);
 };

@@ -5513,10 +5513,11 @@ React.useEffect(() => {
       />
      </div>
      <div className="space-y-1">
-      <label className="text-[10px] font-mono text-emerald-400 uppercase tracking-wider">Divisa predeterminada</label>
-      <select value={newCurrency} onChange={(e) => setNewCurrency(e.target.value as NonNullable<ClientContact['currency']>)} className="w-full bg-[#060e20] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-slate-100">
+      <label className="text-[10px] font-mono text-emerald-400 uppercase tracking-wider">Divisa del cliente</label>
+      <select aria-label="Divisa del cliente" value={newCurrency} onChange={(e) => setNewCurrency(e.target.value as NonNullable<ClientContact['currency']>)} className="w-full bg-[#060e20] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-slate-100">
        <option value="EUR">EUR — Euro (€)</option><option value="AED">AED — Dirham</option><option value="USD">USD — Dólar ($)</option><option value="GBP">GBP — Libra (£)</option><option value="MXN">MXN — Peso mexicano ($)</option><option value="CHF">CHF — Franco suizo</option>
       </select>
+      <p className="text-xs text-slate-400">Divisa para sus nuevos servicios, facturas y cobros. Los documentos existentes conservan su divisa.</p>
      </div>
      <div className="space-y-1">
       <label className="text-[10px] font-mono text-emerald-400 uppercase tracking-wider">Idioma de factura</label>

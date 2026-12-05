@@ -1,6 +1,17 @@
 <!doctype html>
 <html lang="es">
   <head>
+    <script>
+      // Resolve the saved panel theme before styles or the React bundle load.
+      (function () {
+        if (/^\/(admin|acceso|login|comercial)(\/|$)/.test(location.pathname)) {
+          var theme = 'light';
+          try { if (localStorage.getItem('althera_workspace_theme') === 'dark') theme = 'dark'; } catch (_) {}
+          document.documentElement.dataset.panelTheme = theme;
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="/panel-loading.css" />
     <link rel="stylesheet" href="/landing/fonts/fonts.css" />
     <script>
       (function() {
@@ -188,7 +199,8 @@
     <title>Althera Solutions — Diseño web, SEO y Meta Ads</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="panel-boot-loader" class="panel-loader" role="status" aria-label="Cargando panel" style="display:none"><div class="panel-loader-mark" aria-hidden="true"><span></span></div><span class="panel-loader-caption">Preparando tu espacio</span></div></div>
+    <script>if (document.documentElement.dataset.panelTheme) document.getElementById('panel-boot-loader').style.display = 'flex';</script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

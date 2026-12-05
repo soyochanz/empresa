@@ -50,3 +50,24 @@
 #finance-transactions-log th{font-size:12px;font-family:inherit;font-weight:600}
 #finance-transactions-log td:nth-child(4){font-size:12px;font-family:inherit}
 #finance-transactions-log td:nth-child(6) button,#finance-transactions-log td:nth-child(6)>span{font-family:inherit;font-size:11px;letter-spacing:0;text-transform:none}
+.finance-team-tabs { display:flex; gap:6px; margin-bottom:22px; padding:5px; width:fit-content; border:1px solid var(--admin-border,#303747); border-radius:14px; }
+.finance-team-tabs button { padding:10px 20px; border-radius:10px; font-size:14px; cursor:pointer; }
+.finance-team-tabs button[aria-selected="true"] { background:#635bff; color:#fff!important; }
+.invoice-company-list { display:grid; gap:18px; }
+.invoice-company { border:1px solid var(--admin-border,#303747); border-radius:18px; overflow:hidden; }
+.invoice-company-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:16px 20px; background:rgba(128,128,150,.045); }
+.invoice-company-heading h3 { font-size:15px; font-weight:700; }
+.invoice-company-heading span { font-size:12px; opacity:.65; }
+.invoice-company-heading button { display:flex; gap:8px; align-items:center; font-size:12px; padding:9px 12px; border:1px solid var(--admin-border,#303747); border-radius:10px; cursor:pointer; }
+.invoice-company-heading button:disabled { opacity:.5; cursor:wait; }
+.invoice-compact { border-top:1px solid var(--admin-border,#303747); }
+.invoice-compact > summary { display:grid; grid-template-columns:minmax(160px,1fr) 90px 140px 90px; gap:16px; align-items:center; padding:14px 20px; cursor:pointer; list-style:none; font-size:13px; }
+.invoice-compact > summary::-webkit-details-marker { display:none; }
+.invoice-compact summary small { display:block; font-size:11px; opacity:.6; margin-top:3px; }
+.invoice-compact summary > strong { text-align:right; font-variant-numeric:tabular-nums; }
+.invoice-status { font-size:11px; border-radius:8px; padding:5px 8px; text-align:center; background:#8881; }
+.invoice-status.status-paid { color:#059669; background:#10b98112; }
+.invoice-status.status-overdue { color:#e11d48; background:#e11d4812; }
+.invoice-expand { font-size:11px; opacity:.65; text-align:right; }
+.invoice-compact[open] > div { border-radius:0!important; margin:0 12px 12px; }
+@media(max-width:640px) { .invoice-company-heading { padding:14px; flex-wrap:wrap; } .invoice-compact > summary { padding:14px; grid-template-columns:minmax(100px,1fr) 75px 100px; gap:8px; } .invoice-expand { display:none; } }
