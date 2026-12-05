@@ -12,4 +12,4 @@ Stripe reference: https://docs.stripe.com/api/invoice-payment/list
 No payment created, retried, canceled or changed in Stripe.
 
 # Deployment and rollback
-Final type check, finance suite and production build passed; git diff --check clean. Temporary in-memory browser harness removed after verification. Browser UI fixture passed; production observation pending. Revert this task's commit to roll back UI/server. Preserve any genuine salary rows for accounting. Ane access changes remain local and excluded.
+Final type check, finance suite and production build passed; git diff --check clean. Temporary in-memory browser harness removed after verification. Browser UI fixture passed; production verified after push fcade95: Nóminas tab opens with empty real employee list; Wio image loads; the reported SEPA row displays Iniciado with its stale rejection suffix removed. No live financial data changed during verification. Revert this task's commit to roll back UI/server. Preserve any genuine salary rows for accounting. Ane access changes remain local and excluded.
