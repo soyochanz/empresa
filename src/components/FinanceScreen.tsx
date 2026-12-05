@@ -1,3 +1,4 @@
+import CompanyFiscalSettings from './CompanyFiscalSettings';
 import {recurrenceAmount} from '../utils/futureInstallments';
 import {CURRENCIES,convertCurrency} from '../utils/currency';
 import {useExchangeRates} from '../utils/useExchangeRates';
@@ -566,8 +567,8 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  const rankableComercialesList = getRankableCommercials(comercialesList);
  const recurrenceRegistrationInFlight = useRef(new Set<string>());
  const [registeringRecurrences, setRegisteringRecurrences] = useState<Set<string>>(new Set());
- // Navigation tabs: 'transactions' | 'forecast' | 'recurring' | 'invoices' | 'stripe' | 'comerciales'
- const [activeTab, setActiveTab] = useState<'transactions' | 'forecast' | 'recurring' | 'invoices' | 'stripe' | 'comerciales' | 'upcoming' | 'expenses'>('transactions');
+ // Navigation tabs: 'fiscal' | 'transactions' | 'forecast' | 'recurring' | 'invoices' | 'stripe' | 'comerciales'
+ const [activeTab, setActiveTab] = useState<'fiscal' | 'transactions' | 'forecast' | 'recurring' | 'invoices' | 'stripe' | 'comerciales' | 'upcoming' | 'expenses'>('transactions');
  const [recurringGroup, setRecurringGroup] = useState<'subscriptions' | 'installments' | 'manual' | 'pending'>('subscriptions');
  const [quickCreateOpen, setQuickCreateOpen] = useState(false);
  const [quickServiceClientId, setQuickServiceClientId] = useState('');
@@ -3613,7 +3614,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   <div className="finance-tabs-shell flex flex-col gap-3 border-b border-white/5 pb-3 pt-2 lg:flex-row lg:items-center lg:justify-between">
   <div className="finance-tab-scroll min-w-0 flex-1 overflow-x-auto pb-1">
   <div role="tablist" aria-label="Secciones de finanzas" className="finance-tab-list flex min-w-max items-center gap-1.5 rounded-2xl border border-white/[0.07] p-1.5">
-   {([['transactions','Bitácora'],['upcoming','Cobros'],['expenses','Pagos'],['forecast','Previsión'],['comerciales','Equipo']] as const).map(([key,label])=><button key={key} type="button" role="tab" aria-selected={activeTab===key} onClick={()=>setActiveTab(key)} className={`finance-tab ${activeTab===key?'is-active':''}`}>{label}</button>)}
+   {([['transactions','Bitácora'],['upcoming','Cobros'],['expenses','Pagos'],['forecast','Previsión'],['comerciales','Equipo'],['invoices','Facturas'],['fiscal','Ajustes fiscales']] as const).map(([key,label])=><button key={key} type="button" role="tab" aria-selected={activeTab===key} onClick={()=>setActiveTab(key)} className={`finance-tab ${activeTab===key?'is-active':''}`}>{label}</button>)}
   </div>
   </div>
 
@@ -3627,11 +3628,12 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
     `${stripePlans.length} planes Stripe · ${unpaidStripeRecurrences.length} pendientes sin contabilizar · ${manualRecurring.length} manuales`
     : activeTab === 'stripe' ?
     `Pasarela Stripe Integrada & Activa`
-    : activeTab === 'invoices' ? `${invoices.length} facturas` : activeTab === 'upcoming' ? 'Cobros de clientes' : `${comercialesList.length} representantes comerciales`}
+    : activeTab === 'invoices' ? `${invoices.length} facturas` : activeTab === 'upcoming' ? 'Cobros de clientes' : activeTab === 'fiscal' ? 'Datos fiscales de la empresa' : `${comercialesList.length} representantes comerciales`}
   </span>
   </div>
 
   {activeTab === 'upcoming' && <UpcomingPayments inline {...paymentAgenda} contacts={contacts} onRefresh={() => {paymentAgenda.refresh(); void db.getFinanceTransactions().then(setTransactions).catch(() => showToast('Actualiza Finanzas para cargar el cobro registrado.', true)); void onRefreshFinance?.();}} onCalendar={() => onNavigate?.('calendar', 'push')} />}
+  {activeTab === 'fiscal' && <CompanyFiscalSettings />}
   {activeTab === 'expenses' && <CompanyPayments transactions={transactions} contacts={contacts} onRefresh={()=>{void db.getFinanceTransactions().then(setTransactions);paymentAgenda.refresh();}} />}
   {/* Monthly income forecast */}
   {activeTab === 'forecast' && selectedForecast && (

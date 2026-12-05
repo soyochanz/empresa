@@ -66,6 +66,17 @@ Rollback: retain old account, subscriptions, endpoints and credentials until mig
 
 ## Official references
 
+## Deployment evidence (completed)
+
+- Commit `f37eb6d85b1ad3bda627e9cb4486388ff22bec5c`, Render deployment `dep-dc6pm62vcj2c73csqsi0`: **Deploy succeeded | Live**.
+- Startup Stripe read checks succeeded for UAE and Spain: correct account IDs, countries AE/ES, chargesEnabled true, primary true/false respectively, webhookConfigured true for both. Subscriptions, invoices, charges, invoice payments and Checkout Sessions read permissions verified.
+- Public `GET https://altherasolutions.com/api/stripe/config` returns `{"hasKey":true,"primaryAccount":"AE"}`.
+- Unsigned public webhook probe rejected HTTP 400, `Missing Stripe signature`.
+- Local lint, seven account/signature/SDK tests, financial suite and production build passed. Existing CSS selector/chunk-size build warnings remain unrelated.
+- No live signed Stripe delivery yet: end-to-end real payment completion is unverified. No production charge, test invoice or subscription change was performed.
+
+### Reference URLs
+
 - https://support.stripe.com/questions/data-that-can-be-copied-between-stripe-accounts
 - https://docs.stripe.com/get-started/data-migrations/pan-copy-self-serve?copy-method=full
 - https://support.stripe.com/questions/recreate-subscriptions-and-plans-after-moving-customer-data-to-a-new-stripe-account

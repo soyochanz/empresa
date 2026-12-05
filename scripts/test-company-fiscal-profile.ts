@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {DEFAULT_FISCAL_PROFILE as defaults,validateFiscalProfile} from '../src/utils/companyFiscalProfile';
+assert.equal(validateFiscalProfile(defaults).vatStatus,'pending');
+assert.equal(validateFiscalProfile(defaults).corporateTaxStatus,'unregistered');
+assert.throws(()=>validateFiscalProfile({...defaults,vatStatus:'registered'}),/TRN/);
+assert.throws(()=>validateFiscalProfile({...defaults,vatTrn:'58295'}),/15/);
+assert.throws(()=>validateFiscalProfile({...defaults,vatEffectiveDate:'2026-02-30'}),/Fecha/);
+assert.throws(()=>validateFiscalProfile({...defaults,financialYearEnd:'02-31'}),/cierre/);
+assert.throws(()=>validateFiscalProfile({...defaults,corporateTaxStatus:'registered'}),/registro/);
+assert.throws(()=>validateFiscalProfile({...defaults,accountingCurrency:'EUR'}),/AED/);
+assert.equal(validateFiscalProfile({...defaults,vatStatus:'registered',vatTrn:'100000000000001',vatEffectiveDate:'2026-12-05'}).vatTrn,'100000000000001');
+assert.equal(validateFiscalProfile({...defaults,legalName:'  Althera  ',unexpected:'ignored'}).legalName,'Althera');
+console.log('Fiscal profile: registration requirements, dates, currency and defaults verified.');

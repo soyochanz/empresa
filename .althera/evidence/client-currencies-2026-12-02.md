@@ -25,3 +25,9 @@ Rollback: revertir los cambios de este alcance, conservando cambios anteriores a
 - Suite financiera, TypeScript y build completados correctamente.
 - Stripe MCP sigue UNAUTHORIZED tras reintento y confirmación del usuario; no se realizó cargo ni Checkout de prueba real. Verificaciones de divisa/request y herencia son locales.
 - Publicación acotada al código de divisas y facturas; cambios de webOffers ajenos excluidos.
+
+## Resultado del despliegue
+- Publicado en main: `75f74a1a45ea8e936f7eb6971407bb2bddb9f213`.
+- Render muestra Live para `dep-dc834oou01pc73b3m6d0`, servicio `srv-d96n7n37uimc73e08jag`.
+- Verificación HTTP posterior: `/api/health` 200 JSON; `/api/finance/exchange-rates` sin sesión 401 JSON (protección administrativa activa).
+- Permanece pendiente la prueba end-to-end en Stripe sandbox; no se efectuaron cobros reales.

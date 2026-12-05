@@ -1,3 +1,4 @@
+import { registerCompanyFiscalProfile } from './api/companyFiscalProfile';
 import {registerExchangeRates} from './api/exchangeRates';
 import {currencyCode} from './src/utils/currency';
 import {stripeAccounts, stripeDashboard, stripeObjectAccount} from './api/stripeAccounts';
@@ -1177,6 +1178,7 @@ app.use(express.json());
 registerFutureInstallments(app,supabaseAdmin,requireAdminAuth, id=>stripeAccounts().owner('subscriptions',id),syncStripeSubscriptionToContact);
 registerForecastExclusions(app, supabaseAdmin, requireAdminAuth);
 registerFinanceIcons(app, supabaseAdmin, requireAdminAuth);
+registerCompanyFiscalProfile(app, supabaseAdmin, requireAdminAuth);
 registerManualReceiptInvoices(app, supabaseAdmin, requireAdminAuth);
 registerCalendarPush(app, supabaseAdmin, requireAdminAuth, (id,email)=>authorizedAdminIds.has(id)||authorizedAdminEmails.has(normalizeAdminEmail(email)));
 
