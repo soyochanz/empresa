@@ -24,3 +24,7 @@ assert.equal(wioTreasury([base,{...expense,paymentAccount:'revolut_pro'}],rates)
 assert.equal(wioTreasury([base,receipt],null).balance,null,'Missing FX is unknown');
 assert.equal(exportTotals([base,receipt]).income,0,'Transfers and opening are not revenue');
 console.log('PASS: Wio destination, currencies, stable payout IDs, lifecycle, opening cutoff, historical account isolation, FX uncertainty and no double revenue.');
+
+assert.equal(wioTreasury([base,receipt,expense],null).balanceAED,213.45,'Native balance needs no estimated FX');
+assert.equal(wioTreasury([base,receipt],{...rates,rates:{EUR:1,AED:5}}).balanceAED,223.45,'Market FX never alters bank AED');
+assert.equal(wioTreasury([base,{...receipt,currency:'EUR'}],rates).balanceAED,null,'Foreign receipts require actual bank settlement');

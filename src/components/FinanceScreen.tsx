@@ -832,7 +832,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
 
  // Transactions local state
  const {rates:exchangeRates,error:exchangeError}=useExchangeRates();
- const [reportCurrency,setReportCurrency]=useState('EUR');
+ const [reportCurrency,setReportCurrency]=useState('AED');
  const euroValue=(item:{amount:number;currency?:string})=>convertCurrency(item.amount,(item.currency||'EUR').toUpperCase(),'EUR',exchangeRates)??NaN;
  const reportMoney=(amount:number)=>{const value=convertCurrency(amount,'EUR',reportCurrency,exchangeRates);return value===null||!Number.isFinite(value)?'Cambio no disponible':new Intl.NumberFormat('es-ES',{style:'currency',currency:reportCurrency}).format(value);};
  const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
