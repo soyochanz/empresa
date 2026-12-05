@@ -28,7 +28,7 @@ export default function PendingFinancePanel({ items, month, onMonthChange, regis
    {items.map(item => {
     const tx = item.transaction;
     const method = methods[item.id] || (['cash', 'transfer', 'card'].includes(tx.paymentMethod || '') ? tx.paymentMethod as PaymentMethod : undefined);
-    const account = accounts[item.id] ?? tx.paymentAccount ?? '';
+    const account = accounts[item.id] || 'wio_uae';
     const busy = registering.size > 0;
     return <article key={item.id} className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.02] p-4">
      <div className="flex items-start justify-between gap-3">
@@ -49,7 +49,7 @@ export default function PendingFinancePanel({ items, month, onMonthChange, regis
       </label>
       {method && method !== 'cash' && <label className="min-w-[130px] flex-1 text-xs text-slate-400">Cuenta
        <select value={account} disabled={busy} onChange={event => setAccounts(prev => ({ ...prev, [item.id]: event.target.value }))} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 p-2 text-xs text-white">
-        <option value="">Sin especificar</option><option value="revolut_pro">Revolut Pro</option><option value="carlos_personal">Carlos personal</option><option value="nacho_personal">Nacho personal</option>
+        <option value="wio_uae">Wio Emiratos</option>
        </select>
       </label>}
       <button type="button" disabled={busy || !method} onClick={() => method && onRegister(item, method, method === 'cash' ? undefined : account as FinanceTransaction['paymentAccount'] || undefined)} className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">{registering.has(item.id) ? 'Registrando…' : 'Registrar'}</button>

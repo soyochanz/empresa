@@ -13,7 +13,7 @@ export default function MarkScheduledPaymentPaid({ payment, onSaved, onClose }: 
 }) {
  const [paidDate, setPaidDate] = useState(toFinanceDateKey(new Date()));
  const [method, setMethod] = useState<'transfer' | 'cash' | 'card'>(payment.paymentMethod === 'cash' ? 'cash' : payment.paymentMethod === 'card' ? 'card' : 'transfer');
- const [account, setAccount] = useState<NonNullable<FinanceTransaction['paymentAccount']>>('revolut_pro');
+ const [account, setAccount] = useState<NonNullable<FinanceTransaction['paymentAccount']>>('wio_uae');
  const [busy, setBusy] = useState(false);
  const [error, setError] = useState('');
  const saving = useRef(false);
@@ -74,7 +74,7 @@ export default function MarkScheduledPaymentPaid({ payment, onSaved, onClose }: 
     <option value="transfer">Transferencia bancaria</option><option value="cash">Efectivo</option><option value="card">Tarjeta</option>
    </select></label>
    {method !== 'cash' && <label>{payment.direction==='expense'?'Cuenta de origen':'Cuenta receptora'} <select aria-label="Cuenta receptora" value={account} disabled={busy} onChange={event => setAccount(event.target.value as typeof account)}>
-    <option value="revolut_pro">Revolut empresa</option><option value="carlos_personal">Cuenta personal de Carlos</option><option value="nacho_personal">Cuenta personal de Nacho</option>
+    <option value="wio_uae">Wio Emiratos</option>
    </select></label>}
   </div>
   <label>Fecha de {payment.direction==='expense'?'pago':'cobro'} <input type="date" value={paidDate} max={toFinanceDateKey(new Date())} onChange={event => setPaidDate(event.target.value)} /></label>

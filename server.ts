@@ -1,3 +1,4 @@
+import {wioPayoutRow,UAE_STRIPE_ACCOUNT} from './api/stripePayoutLedger';
 import { registerCompanyFiscalProfile } from './api/companyFiscalProfile';
 import {registerExchangeRates} from './api/exchangeRates';
 import {currencyCode} from './src/utils/currency';
@@ -221,6 +222,16 @@ async function syncPaidStripePayoutToRevolut(payout: Stripe.Payout): Promise<boo
   }, { onConflict: "id", ignoreDuplicates: true });
   if (error) throw error;
   return true;
+}
+
+async function syncStripePayoutToWio(client: Stripe, payoutId: string) {
+ // Fetch current status instead of trusting delayed/out-of-order webhook payloads.
+ const payout = await client.payouts.retrieve(payoutId, {expand:['destination']});
+ const row = wioPayoutRow(UAE_STRIPE_ACCOUNT,payout);
+ if(!row) return false;
+ const {error}=await supabaseAdmin.from('finance_transactions').upsert(row,{onConflict:'id'});
+ if(error) throw error;
+ return true;
 }
 
 function getAppUrl(req: express.Request): string {
@@ -1161,6 +1172,9 @@ app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), async
       console.warn(`Processed Stripe ${event.type} webhook:`, result);
     }
 
+    if (verified.account.id === UAE_STRIPE_ACCOUNT && ['payout.created','payout.updated','payout.paid','payout.failed','payout.canceled'].includes(event.type)) {
+      await syncStripePayoutToWio(verified.account.client,(event.data.object as Stripe.Payout).id);
+    }
     if (event.type === "payout.paid" && verified.account.id === "acct_1PBeU1RoCyq5J2Nt") {
       const synced = await syncPaidStripePayoutToRevolut(event.data.object as Stripe.Payout);
       console.log("Processed Stripe payout.paid webhook:", { payoutId: event.data.object.id, synced });
@@ -1497,13 +1511,14 @@ app.get("/api/bites/overview", requireAdminAuth, async (_req, res) => {
 
 app.get("/api/stripe/balance", requireAdminAuth, async (_req, res) => {
   try {
-    const stripe = getStripe();
+    const stripe = stripeAccounts().accounts.find(account=>account.id===UAE_STRIPE_ACCOUNT)?.client;
+    if(!stripe) throw new Error('Stripe Emiratos no está configurado.');
     const [balance, payouts, balanceTransactions] = await Promise.all([
       stripe.balance.retrieve(),
-      stripe.payouts.list({ limit: 10 }),
+      stripe.payouts.list({ limit: 100 }).autoPagingToArray({limit:10000}),
       stripe.balanceTransactions.list({ limit: 10 }),
     ]);
-    if (stripeAccounts().primary.id === "acct_1PBeU1RoCyq5J2Nt") await Promise.all(payouts.data.map(syncPaidStripePayoutToRevolut));
+    for(const payout of payouts) await syncStripePayoutToWio(stripe,payout.id);
     const normalizeAmounts = (items: Stripe.Balance.Available[] | Stripe.Balance.Pending[]) =>
       items.map(item => ({
         amount: Number(item.amount || 0) / 100,

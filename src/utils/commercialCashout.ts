@@ -17,7 +17,7 @@ export function buildCommercialCashout(account: Pick<ComercialAccount, 'id' | 'n
   description: `Cashout comercial · ${account.name}`,
   status: 'paid', isRecurring: false,
   paymentMethod: payout.paymentMethod,
-  paymentAccount: payout.paymentMethod === 'transfer' ? 'revolut_pro' : undefined,
+  paymentAccount: payout.paymentMethod === 'transfer' ? (payout.date.slice(0,10)>='2026-12-05'?'wio_uae':'revolut_pro') : undefined,
   comercialId: account.id, comercialEmail: account.email,
  };
 }

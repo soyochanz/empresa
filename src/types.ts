@@ -192,7 +192,7 @@ export interface FinanceTransaction {
  invoiceId?: string; // Optional reference to a generated invoice
  status: 'paid' | 'pending' | 'failed';
  paymentMethod?: 'cash' | 'transfer' | 'stripe' | 'card'; // Cash, transfer, Stripe or card
- paymentAccount?: 'revolut_pro' | 'carlos_personal' | 'nacho_personal';
+ paymentAccount?: 'wio_uae' | 'revolut_pro' | 'carlos_personal' | 'nacho_personal';
  firstAmount?: number; // Cost of the first occurrence
  nextAmount?: number; // Cost of the subsequent occurrences
  recurrencePrices?: {from: string; amount: number}[]; // Future effective prices; settled receipts retain their amounts

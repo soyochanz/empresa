@@ -1507,7 +1507,7 @@ React.useEffect(() => {
  const [showAddPaymentModal, setShowAddPaymentModal] = useState(false);
  const [paymentAmount, setPaymentAmount] = useState('');
  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'transfer' | 'stripe'>('transfer');
- const [paymentAccount, setPaymentAccount] = useState<FinanceTransaction['paymentAccount']>('revolut_pro');
+ const [paymentAccount, setPaymentAccount] = useState<FinanceTransaction['paymentAccount']>('wio_uae');
  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().split('T')[0]);
  const [paymentDesc, setPaymentDesc] = useState('');
  const [paymentInvoiceId, setPaymentInvoiceId] = useState('general');
@@ -1532,7 +1532,7 @@ React.useEffect(() => {
   setSettlingTransactionId(transaction?.id || null);
   setPaymentAmount(transaction ? String(Number(transaction.amount || 0)) : '');
   setPaymentMethod(transaction?.paymentMethod === 'cash' || transaction?.paymentMethod === 'stripe' ? transaction.paymentMethod : 'transfer');
-  setPaymentAccount(transaction?.paymentAccount || 'revolut_pro');
+  setPaymentAccount('wio_uae');
   setPaymentDate(new Date().toISOString().split('T')[0]);
   setPaymentDesc(transaction?.description || `Cobro Cliente: ${selectedContact?.name || ''}`);
   setPaymentInvoiceId(linkedInvoice?.id || transaction?.invoiceId || 'general');
@@ -5988,10 +5988,8 @@ React.useEffect(() => {
     {paymentMethod === 'transfer' && (
     <div className="space-y-1.5">
      <label className="text-[10px] font-mono text-slate-400 uppercase font-bold">Cuenta de destino</label>
-     <select value={paymentAccount || 'revolut_pro'} onChange={event => setPaymentAccount(event.target.value as FinanceTransaction['paymentAccount'])} className="w-full bg-[#030305] text-slate-200 text-xs border border-white/10 rounded-xl px-3 py-2.5 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none cursor-pointer">
-      <option value="revolut_pro">Revolut Pro · Empresa</option>
-      <option value="carlos_personal">Cuenta personal · Carlos</option>
-      <option value="nacho_personal">Cuenta personal · Nacho</option>
+     <select value={paymentAccount || 'wio_uae'} onChange={event => setPaymentAccount(event.target.value as FinanceTransaction['paymentAccount'])} className="w-full bg-[#030305] text-slate-200 text-xs border border-white/10 rounded-xl px-3 py-2.5 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none cursor-pointer">
+      <option value="wio_uae">Wio Emiratos · Empresa</option>
      </select>
     </div>
     )}

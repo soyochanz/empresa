@@ -2,7 +2,7 @@ import type { FinanceTransaction } from '../types';
 import { isCashAfterOpening } from './cashOpening';
 
 export const exportSources = {
- all: 'Todos los orígenes', cash: 'Cash', card: 'Tarjetas', revolut_pro: 'Revolut Pro',
+ all: 'Todos los orígenes', wio_uae: 'Wio Emiratos', cash: 'Cash', card: 'Tarjetas', revolut_pro: 'Revolut Pro',
  stripe: 'Stripe', carlos_personal: 'Carlos · Cuenta personal', nacho_personal: 'Nacho · Cuenta personal'
 };
 export type ExportSource = keyof typeof exportSources;
@@ -17,7 +17,7 @@ export function matchesExportSource(t: FinanceTransaction, source: ExportSource)
  return t.paymentAccount === source;
 }
 export function exportTotals(rows: FinanceTransaction[]) {
- const sum = (type: string, status: string) => Math.round(rows.filter(t => !t.excludedFromLedger && !t.isRecurring && t.type === type && t.status === status).reduce((n, t) => n + Number(t.amount || 0), 0) * 100) / 100;
+ const sum = (type: string, status: string) => Math.round(rows.filter(t => !t.excludedFromLedger && !t.isRecurring && t.type === type && t.status === status && t.category.trim().toLowerCase() !== 'transferencia interna' && !t.id.startsWith('tx_stripe_payout_')).reduce((n, t) => n + Number(t.amount || 0), 0) * 100) / 100;
  const income = sum('income', 'paid'), expense = sum('expense', 'paid');
  return { income, expense, net: Math.round((income - expense) * 100) / 100,
   pendingIncome: sum('income', 'pending'), pendingExpense: sum('expense', 'pending'),

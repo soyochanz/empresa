@@ -1512,7 +1512,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  // to avoid column-not-found errors on any Supabase DB setup.
  _encodeDescription(description: string, metadata: {
  paymentMethod?: 'cash' | 'transfer' | 'stripe' | 'card';
- paymentAccount?: 'revolut_pro' | 'carlos_personal' | 'nacho_personal';
+ paymentAccount?: 'wio_uae' | 'revolut_pro' | 'carlos_personal' | 'nacho_personal';
  excludedFromLedger?: boolean;
  paidAt?: string;
  firstAmount?: number;
@@ -1604,7 +1604,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  _decodeDescription(rawDesc: string): {
  description: string;
  paymentMethod?: 'cash' | 'transfer' | 'stripe' | 'card';
- paymentAccount?: 'revolut_pro' | 'carlos_personal' | 'nacho_personal';
+ paymentAccount?: 'wio_uae' | 'revolut_pro' | 'carlos_personal' | 'nacho_personal';
  excludedFromLedger?: boolean;
  paidAt?: string;
  firstAmount?: number;
@@ -1632,7 +1632,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  const excludedFromLedger = /\[LEDGER_EXCLUDED:true\]/.test(rawDesc || '');
  let cleanDesc = (rawDesc || '').replace(/\s*\[LEDGER_EXCLUDED:true\]/g, '');
  let paymentMethod: 'cash' | 'transfer' | 'stripe' | 'card' | undefined = undefined;
- let paymentAccount: 'revolut_pro' | 'carlos_personal' | 'nacho_personal' | undefined = undefined;
+ let paymentAccount: 'wio_uae' | 'revolut_pro' | 'carlos_personal' | 'nacho_personal' | undefined = undefined;
  let paidAt: string | undefined = undefined;
  let firstAmount: number | undefined = undefined;
  let nextAmount: number | undefined = undefined;
@@ -1653,7 +1653,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  let recurrenceOccurrenceCount: number | undefined = undefined;
 
  const pmRegex = /\s*\[PM:(cash|transfer|stripe|card)\]/g;
- const paymentAccountRegex = /\s*\[PACC:(revolut_pro|carlos_personal|nacho_personal)\]/g;
+ const paymentAccountRegex = /\s*\[PACC:(wio_uae|revolut_pro|carlos_personal|nacho_personal)\]/g;
  const paidAtRegex = /\s*\[PAID_AT:([^\]]+)\]/g;
  const faRegex = /\s*\[FA:([\d.]+)\]/g;
  const naRegex = /\s*\[NA:([\d.]+)\]/g;

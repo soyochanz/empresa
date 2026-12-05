@@ -1,3 +1,5 @@
+import WioTreasuryCard from './WioTreasuryCard';
+import {wioTreasury} from '../utils/wioTreasury';
 import CompanyFiscalSettings from './CompanyFiscalSettings';
 import {recurrenceAmount} from '../utils/futureInstallments';
 import {CURRENCIES,convertCurrency} from '../utils/currency';
@@ -973,6 +975,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
    const data = await readStripeJson(response);
    if (!response.ok) throw new Error(data.error || 'No se pudieron consultar los fondos de Stripe.');
    setStripeFunds(data);
+   setTransactions(await db.getFinanceTransactions());
   } catch (error: any) {
    setStripeFundsError(error?.message || 'No se pudieron consultar los fondos de Stripe.');
   } finally {
@@ -1127,11 +1130,11 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  const [invLanguage, setInvLanguage] = useState<NonNullable<Invoice['language']>>('es');
 
  // Banking defaults matching Revolut and Ibiza specs
- const [paymentDetails, setPaymentDetails] = useState('IE84 REVO 9903 6065 8046 06');
- const [bankBeneficiary, setBankBeneficiary] = useState('Ignacio Martin Gonzalez');
- const [bankSwift, setBankSwift] = useState('REVOIE23');
- const [bankNameAddress, setBankNameAddress] = useState('Revolut Bank UAB, 2 Dublin Landings, North Dock, Dublin 1, D01 V4A3, Ireland');
- const [bankCorrespondentBic, setBankCorrespondentBic] = useState('CHASDEFX');
+ const [paymentDetails, setPaymentDetails] = useState('');
+ const [bankBeneficiary, setBankBeneficiary] = useState('Althera Solutions F.Z.C');
+ const [bankSwift, setBankSwift] = useState('WIOBAEADXXX');
+ const [bankNameAddress, setBankNameAddress] = useState('Wio Bank P.J.S.C. · Emiratos Árabes Unidos');
+ const [bankCorrespondentBic, setBankCorrespondentBic] = useState('');
 
  // Check for preselected client from CRM screen to auto-create invoice
  useEffect(() => {
@@ -1663,26 +1666,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  const balanceMovements = nonRecurringTransactions.filter(transaction =>
   transaction.status === 'paid' && belongsToBalanceAfterOpening(transaction)
  );
- const revolutIncome = balanceMovements
-  .filter(transaction => transaction.type === 'income' && (
-   transaction.paymentAccount === 'revolut_pro' ||
-   (!transaction.paymentAccount && (transaction.paymentMethod === 'transfer' || transaction.paymentMethod === 'card'))
-  ))
-  .reduce((sum, transaction) => sum + euroValue(transaction), 0);
- const revolutExpenses = balanceMovements
-  .filter(transaction => transaction.type === 'expense' && transaction.paymentAccount === 'revolut_pro')
-  .reduce((sum, transaction) => sum + euroValue(transaction), 0);
- const revolutBalance = REVOLUT_OPENING_BALANCE + revolutIncome - revolutExpenses;
- const revolutMovements = balanceMovements
-  .filter(transaction => transaction.paymentAccount === 'revolut_pro' || (
-   transaction.type === 'income' && !transaction.paymentAccount && (transaction.paymentMethod === 'transfer' || transaction.paymentMethod === 'card')
-  ))
-  .sort((a, b) => {
-   const effectiveDateDelta = getFinanceDateKey(b.date).localeCompare(getFinanceDateKey(a.date));
-   if (effectiveDateDelta !== 0) return effectiveDateDelta;
-   return getBalanceMovementSortTime(b) - getBalanceMovementSortTime(a);
-  })
-  .slice(0, 4);
+ const wioState = wioTreasury(nonRecurringTransactions,exchangeRates);
  const octoberPaidIncomeTransactions = nonRecurringTransactions.filter(transaction =>
   transaction.type === 'income' &&
   transaction.status === 'paid' &&
@@ -1743,7 +1727,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
     : getFinanceDateKey(b.date).localeCompare(getFinanceDateKey(a.date));
   })
   .slice(0, 4);
- const grossCashBalance = revolutBalance + stripeAvailableBalance + cashBalance;
+ const grossCashBalance = wioState.balance===null ? NaN : wioState.balance + stripeAvailableBalance + cashBalance;
  const completedStripeCommissionPayouts = rankableComercialesList
   .flatMap(commercial => commercial.payouts || [])
   .filter(payout => payout.status === 'completed' && payout.paymentMethod === 'stripe')
@@ -1937,7 +1921,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   invoiceId: txInvoiceId || undefined,
   clientId:selectedTransactionInvoice?.clientId||existingTransaction?.clientId,
   paymentMethod: txPaymentMethod,
-  paymentAccount: txPaymentAccount,
+  paymentAccount: txPaymentMethod==='cash'||txPaymentMethod==='stripe'?undefined:(txPaymentAccount||'wio_uae'),
   firstAmount: txIsRecurring && txFirstAmount ? Math.abs(Number(txFirstAmount)) : undefined,
   nextAmount: txIsRecurring && txNextAmount ? Math.abs(Number(txNextAmount)) : undefined,
   comercialId: selectedTransactionInvoice?.comercialId || existingTransaction?.comercialId,
@@ -3795,9 +3779,9 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
       <div>
        <span className="text-[9px] font-black uppercase tracking-[.2em] text-emerald-300">Exportación profesional</span>
-       <h3 className="mt-1 text-sm font-bold text-white">Informes de tarjeta, Revolut y Stripe</h3>
+       <h3 className="mt-1 text-sm font-bold text-white">Informes de Cash, Wio y Stripe</h3>
        <p className="mt-1 text-[10px] text-slate-500">Elige un origen y descarga su PDF o Excel. Incluye todo el histórico registrado en Althera, con resumen, detalle y pendientes separados.</p>
-       <p className="mt-1 text-[10px] text-slate-500">Las operaciones con tarjeta de Revolut aparecen en ambos informes.</p>
+       <p className="mt-1 text-[10px] text-slate-500">Las cuentas anteriores permanecen disponibles solo para consultar el histórico.</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[170px_170px_180px_auto]">
        <label className="block">
@@ -4115,7 +4099,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
     <div className="absolute -right-12 -top-12 h-36 w-36 rounded-full bg-indigo-400/10 blur-3xl" />
     <div className="relative flex items-start justify-between gap-4">
      <div>
-      <span className="text-[9px] font-black uppercase tracking-[.18em] text-indigo-300">Tesorería · Stripe</span>
+      <span className="text-[9px] font-black uppercase tracking-[.18em] text-indigo-300">Tesorería · Stripe Emiratos</span>
       <h3 className="mt-1 text-sm font-bold text-white">Saldo disponible</h3>
      </div>
      <img src="/stripe-mark.png" alt="Stripe" className="finance-stripe-brand-mark h-10 w-10 shrink-0 object-contain" />
@@ -4155,36 +4139,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
     </div>
    </section>
 
-   <section className="finance-revolut-card relative flex min-w-0 flex-col overflow-hidden rounded-3xl border border-cyan-300/15 bg-gradient-to-br from-cyan-300/[0.1] via-[#0b1329]/70 to-blue-400/[0.05] p-5">
-    <div className="absolute -right-12 -top-12 h-32 w-32 rounded-full bg-cyan-300/10 blur-3xl" />
-    <div className="relative flex items-start justify-between gap-4">
-     <div><span className="text-[9px] font-black uppercase tracking-[.18em] text-cyan-300">Tesorería · Revolut Pro</span><h3 className="mt-1 text-sm font-bold text-white">Saldo actual</h3></div>
-     <img src="/revolut-mark.png" alt="Revolut" className="revolut-brand-mark h-10 w-10 shrink-0 object-contain brightness-0 invert" />
-    </div>
-    <strong className={`relative mt-5 block whitespace-nowrap text-3xl font-black ${revolutBalance >= 0 ? 'text-white' : 'text-rose-300'}`}>{reportMoney(revolutBalance)}</strong>
-    <div className="relative mt-5 flex-1 border-t border-white/[0.08] pt-4">
-     <div className="mb-2.5 flex items-center justify-between"><span className="text-[8px] font-black uppercase tracking-[.18em] text-slate-500">Últimos movimientos</span><span className="text-[8px] text-slate-600">Desde el saldo inicial</span></div>
-     {revolutMovements.length === 0 ? (
-      <div className="finance-revolut-empty rounded-2xl border border-dashed border-white/10 px-3 py-5 text-center text-[9px] text-slate-500">Todavía no hay movimientos nuevos en Revolut Pro.</div>
-     ) : (
-      <div className="space-y-1.5">{revolutMovements.map(transaction => (
-       <div key={transaction.id} className="finance-revolut-movement flex items-center gap-3 rounded-xl border border-white/[0.06] bg-black/15 px-3 py-2.5">
-        <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${transaction.type === 'income' ? 'bg-emerald-300/10 text-emerald-300' : 'bg-rose-300/10 text-rose-300'}`}>{transaction.type === 'income' ? <ArrowDownLeft className="h-3.5 w-3.5" /> : <ArrowUpRight className="h-3.5 w-3.5" />}</span>
-        <div className="min-w-0 flex-1"><p className="truncate text-[10px] font-bold text-white">{getTransactionDisplayConcept(transaction.description)}</p><p className="mt-0.5 text-[8px] text-slate-500">{parseFinanceDate(transaction.date)?.toLocaleDateString('es-ES')} · {transaction.paymentMethod === 'card' ? 'Tarjeta' : transaction.paymentMethod === 'transfer' ? 'Transferencia' : 'Revolut Pro'}</p></div>
-        <strong className={`shrink-0 whitespace-nowrap font-mono text-[10px] ${transaction.type === 'income' ? 'text-emerald-300' : 'text-rose-300'}`}>{transaction.type === 'income' ? '+' : '−'}{transaction.amount.toLocaleString('es-ES', { minimumFractionDigits: 2 })} €</strong>
-       </div>
-      ))}</div>
-     )}
-    </div>
-    <div className="relative mt-4 border-t border-white/10 pt-3">
-     <p className="mb-2 text-[9px] text-slate-500">Exportar todo el histórico registrado en Althera</p>
-     <div className="flex flex-wrap gap-2">
-      <button type="button" disabled={exportLoading} onClick={() => void handleExportTransactions('pdf', 'revolut_pro')} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-400/30 px-3 py-2 text-[10px] font-bold text-slate-400 hover:bg-slate-400/10 disabled:opacity-50"><FileText className="h-3.5 w-3.5" />{exportLoading ? 'Generando…' : 'PDF'}</button>
-      <button type="button" disabled={exportLoading} onClick={() => void handleExportTransactions('xlsx', 'revolut_pro')} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-400/30 px-3 py-2 text-[10px] font-bold text-slate-400 hover:bg-slate-400/10 disabled:opacity-50"><FileSpreadsheet className="h-3.5 w-3.5" />{exportLoading ? 'Generando…' : 'Excel'}</button>
-      <button type="button" onClick={() => { setExportSource('card'); setExportType('all'); setExportPeriod('all'); setActiveTab('transactions'); setShowExportPanel(true); window.setTimeout(() => document.getElementById('finance-export-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100); }} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-400/30 px-3 py-2 text-[10px] font-bold text-slate-400 hover:bg-slate-400/10"><CreditCard className="h-3.5 w-3.5" />Tarjetas</button>
-     </div>
-    </div>
-   </section>
+   <WioTreasuryCard transactions={nonRecurringTransactions} rates={exchangeRates} money={reportMoney} onSave={async tx=>{if(transactions.some(t=>t.id===tx.id))await db.updateFinanceTransaction(tx);else await db.insertFinanceTransaction(tx);setTransactions(await db.getFinanceTransactions());}} />
 
    <section className="finance-cash-card relative flex min-w-0 flex-col overflow-hidden rounded-3xl border border-lime-300/15 bg-gradient-to-br from-lime-300/[0.09] via-[#0b1329]/70 to-emerald-400/[0.045] p-5">
     <div className="absolute -right-12 -top-12 h-32 w-32 rounded-full bg-lime-300/10 blur-3xl" />
@@ -4217,14 +4172,14 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
    </section>
   </div>
 
-  <section aria-label="Saldo total de Althera" className="flex flex-col gap-3 rounded-3xl border border-cyan-300/20 bg-cyan-300/[0.06] p-5 sm:flex-row sm:items-center sm:justify-between">
+  <section aria-label="Saldo disponible de Althera" className="flex flex-col gap-3 rounded-3xl border border-cyan-300/20 bg-cyan-300/[0.06] p-5 sm:flex-row sm:items-center sm:justify-between">
    <div>
-    <h3 className="text-sm font-bold text-white">Saldo total de Althera</h3>
-    <p className="mt-1 text-xs text-slate-400">Stripe disponible + Revolut Pro + efectivo</p>
+    <h3 className="text-sm font-bold text-white">Saldo disponible de Althera</h3>
+    <p className="mt-1 text-xs text-slate-400">Stripe Emiratos disponible + Wio Emiratos + efectivo. Los traspasos en tránsito se muestran aparte.</p>
    </div>
    <div className="sm:text-right" aria-live="polite">
     <strong className={`block whitespace-nowrap text-3xl font-black ${grossCashBalance >= 0 ? 'text-white' : 'text-rose-300'}`}>
-     {stripeFunds ? reportMoney(grossCashBalance) : stripeFundsError ? 'No disponible' : 'Cargando…'}
+     {wioState.balance===null ? 'Pendiente de conciliar Wio' : stripeFunds ? reportMoney(grossCashBalance) : stripeFundsError ? 'No disponible' : 'Cargando…'}
     </strong>
     {stripeFundsError && <p className="mt-1 text-xs text-amber-300">{stripeFunds ? 'Pendiente de actualizar el saldo de Stripe.' : 'No se pudo obtener el saldo de Stripe.'}</p>}
    </div>
@@ -4295,7 +4250,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      { label: 'Gastos cobrados', value: consolidatedExpenses, note: 'Pagos ya liquidados', icon: CreditCard, accent: 'text-pink-300', glow: 'from-pink-400/[0.18]' },
     ]).map(metric => {
      const Icon = metric.icon;
-     return <article key={metric.label} className={`group relative overflow-hidden rounded-2xl border border-white/[0.065] bg-gradient-to-br ${metric.glow} via-white/[0.025] to-transparent p-4 transition hover:-translate-y-0.5 hover:border-white/[0.13]`}><div className="flex items-start justify-between gap-3"><div><span className="text-[8px] font-black uppercase tracking-[.18em] text-slate-500">{metric.label}</span><strong className={`mt-2 block whitespace-nowrap text-xl font-black tracking-tight ${metric.isCashFlow ? (metric.value >= 0 ? 'text-lime-300' : 'text-rose-300') : 'text-white'}`}>{reportMoney(metric.value)}</strong></div><span className="rounded-xl border border-white/[0.08] bg-black/20 p-2"><Icon className={`h-4 w-4 ${metric.accent}`} /></span></div>{metric.note && <p className={`mt-3 text-[9px] font-semibold ${metric.accent}`}>{metric.note}</p>}</article>;
+     return <article key={metric.label} className={`group relative overflow-hidden rounded-2xl border border-white/[0.065] bg-gradient-to-br ${metric.glow} via-white/[0.025] to-transparent p-4 transition hover:-translate-y-0.5 hover:border-white/[0.13]`}><div className="flex items-start justify-between gap-3"><div><span className="text-[8px] font-black uppercase tracking-[.18em] text-slate-500">{metric.label}</span><strong className={`mt-2 block whitespace-nowrap text-xl font-black tracking-tight ${metric.isCashFlow ? (metric.value >= 0 ? 'text-lime-300' : 'text-rose-300') : 'text-white'}`}>{metric.label==='Caja real'&&wioState.balance===null?'Pendiente de Wio':reportMoney(metric.value)}</strong></div><span className="rounded-xl border border-white/[0.08] bg-black/20 p-2"><Icon className={`h-4 w-4 ${metric.accent}`} /></span></div>{metric.note && <p className={`mt-3 text-[9px] font-semibold ${metric.accent}`}>{metric.note}</p>}</article>;
     })}
     </div>
 
@@ -5625,7 +5580,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      </button>
      <button
      type="button"
-     onClick={() => { setTxPaymentMethod('transfer'); if (txType === 'income' && !txPaymentAccount) setTxPaymentAccount('revolut_pro'); }}
+     onClick={() => { setTxPaymentMethod('transfer'); if (!txPaymentAccount) setTxPaymentAccount('wio_uae'); }}
      className={`py-1.5 text-[11px] font-medium rounded-xl border transition cursor-pointer flex items-center justify-center gap-1 ${
       txPaymentMethod === 'transfer' ?
       'bg-cyan-500/10 border-cyan-500/30 text-cyan-400 shadow-sm'
@@ -5634,7 +5589,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      >
      <span>🏦 Transferencia</span>
      </button>
-     <button type="button" onClick={() => { setTxPaymentMethod('card'); if (txType === 'income' && !txPaymentAccount) setTxPaymentAccount('revolut_pro'); }} className={`py-1.5 text-[11px] font-medium rounded-xl border transition cursor-pointer flex items-center justify-center gap-1 ${txPaymentMethod === 'card' ? 'bg-blue-500/10 border-blue-500/30 text-blue-300 shadow-sm' : 'bg-transparent border-white/5 text-slate-400 hover:bg-white/5'}`}>
+     <button type="button" onClick={() => { setTxPaymentMethod('card'); if (!txPaymentAccount) setTxPaymentAccount('wio_uae'); }} className={`py-1.5 text-[11px] font-medium rounded-xl border transition cursor-pointer flex items-center justify-center gap-1 ${txPaymentMethod === 'card' ? 'bg-blue-500/10 border-blue-500/30 text-blue-300 shadow-sm' : 'bg-transparent border-white/5 text-slate-400 hover:bg-white/5'}`}>
       <CreditCard className="h-3.5 w-3.5" /><span>Tarjeta</span>
      </button>
     </div>
@@ -5644,9 +5599,9 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      <div className="space-y-1 rounded-2xl border border-cyan-300/12 bg-cyan-300/[0.035] p-3">
       <label className="text-[9px] uppercase font-mono text-cyan-300 font-bold block">{txType === 'income' ? '¿En qué cuenta se recibió?' : '¿Con qué cuenta se pagó?'}</label>
       <select value={txPaymentAccount || ''} onChange={event => setTxPaymentAccount((event.target.value || undefined) as FinanceTransaction['paymentAccount'])} className="mt-1 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white outline-none">
-       <option value="">Sin asignar</option><option value="revolut_pro">Revolut Pro · Empresa</option><option value="carlos_personal">Tarjeta personal · Carlos</option><option value="nacho_personal">Tarjeta personal · Nacho</option>
+       <option value="wio_uae">Wio Emiratos · Empresa</option>{txPaymentAccount && txPaymentAccount!=='wio_uae'&&<option value={txPaymentAccount}>Cuenta histórica · conservar</option>}
       </select>
-      <p className="mt-1 text-[9px] text-slate-500">{txType === 'income' ? 'Los cobros asignados a Revolut Pro aumentan su saldo.' : 'Sólo los pagos con Revolut Pro reducen el saldo empresarial.'}</p>
+      <p className="mt-1 text-[9px] text-slate-500">Los cobros y pagos bancarios nuevos se registran en Wio Emiratos.</p>
      </div>
     )}
 
@@ -6151,7 +6106,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
 
     {/* Editable Bank Details Section */}
     <div className="bg-slate-900/40 p-4 rounded-2xl border border-white/5 space-y-3.5 text-left bg-white/[0.01]">
-    <span className="text-[10px] font-mono text-amber-400 uppercase tracking-wider font-semibold block">Datos Bancarios para Transferencia (Revolut)</span>
+    <span className="text-[10px] font-mono text-amber-400 uppercase tracking-wider font-semibold block">Datos bancarios para transferencia (Wio Emiratos)</span>
     
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
      <div className="space-y-1 text-left">
