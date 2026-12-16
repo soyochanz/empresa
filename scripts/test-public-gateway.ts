@@ -25,6 +25,9 @@ const gateway = createPublicGateway({dist, backend: `http://127.0.0.1:${backendP
 await new Promise<void>(resolve => gateway.once('listening', resolve));
 const base = `http://127.0.0.1:${(gateway.address() as any).port}`;
 try {
+  const capture = base + '/diseno/' + '0'.repeat(64) + '/contacto';
+  assert.equal((await fetch(capture,{method:'POST',body:'{}'})).status,403);
+  assert.equal((await fetch(capture,{method:'POST',headers:{origin:'null'},body:'x'.repeat(8200)})).status,413);
   const invalid = await fetch(base + '/diseno/invalid');
   assert.equal(invalid.status,404);
   assert.equal(invalid.headers.get('x-althera-design'),'1');
