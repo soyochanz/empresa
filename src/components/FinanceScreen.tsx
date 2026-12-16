@@ -1,3 +1,5 @@
+import ForecastCalendar from './ForecastCalendar';
+import {forecastAED,formatAED,totalAED} from '../utils/forecastAED';
 import Payroll from './Payroll';
 import {stripeLedgerState} from '../utils/stripeLedgerState';
 import WioTreasuryCard from './WioTreasuryCard';
@@ -447,7 +449,7 @@ const getIncomeServiceCategories = (value: string): IncomeServiceCategory[] => {
 };
 
 const formatStripeFundAmounts = (amounts: StripeFundAmount[] = []): string => {
- if (amounts.length === 0) return '0,00 €';
+ if (amounts.length === 0) return 'Sin datos';
  return amounts.map(item => new Intl.NumberFormat('es-ES', {
   style: 'currency',
   currency: item.currency.toUpperCase()
@@ -1747,7 +1749,11 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   completedStripeCommissionPayouts + commissionExpenseAlreadyRecorded,
  );
  const commissionsStillToDeductFromCash = Math.max(0, allTimeCommercialCommissions - commissionAlreadyReflectedInAccounts);
- const netCashBalance = grossCashBalance - commissionsStillToDeductFromCash;
+ const reservedEuro=convertCurrency(wioState.reservedAED,'AED','EUR',exchangeRates)??NaN;
+ const netCashBalance = grossCashBalance - reservedEuro - commissionsStillToDeductFromCash;
+ // Preserve AED bank and processor amounts to the fils. Convert only foreign balances.
+ const availableAED=(wioState.availableAED??NaN)+(convertCurrency(cashBalance,'EUR','AED',exchangeRates)??NaN)
+  +(stripeFunds?.available||[]).reduce((sum,fund)=>sum+(convertCurrency(fund.amount,fund.currency.toUpperCase(),'AED',exchangeRates)??NaN),0);
 
  const pendingIncomes = analyticsTransactions
  .filter(t => t.type === 'income' && t.status === 'pending')
@@ -3481,25 +3487,26 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   return getFinanceBusinessName(contact) || invoice?.clientName?.trim() || plan?.customerName?.trim() || 'Sin empresa vinculada';
  };
  const paymentAgenda = usePaymentSchedule(true, transactions, contacts);
- const [forecastCurrency,setForecastCurrency]=useState('EUR');
- const forecastCurrencies=[...new Set(['EUR',...paymentAgenda.master.map(p=>p.currency)])];
+ const forecastCurrency='AED';
+ const summaryAED=(value:number)=>paymentAgenda.loading&&!paymentAgenda.updated?'Cargando…':formatAED(value);
+ const dubaiDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Dubai'}).format(new Date());
  const forecastMonths = Array.from({ length: 12 }, (_, index) => {
-  const monthDate = new Date();
+  const monthDate = new Date(dubaiDate+'T12:00:00');
   monthDate.setDate(1);
   monthDate.setHours(12, 0, 0, 0);
   // Show the complete month: collected income plus outstanding forecasts.
   monthDate.setMonth(monthDate.getMonth() + index);
   const key = getMonthKey(monthDate);
-  const rows=paymentsForMonth(paymentAgenda.master,key).filter(p=>p.currency===forecastCurrency);
-  const asTransaction=(p:typeof rows[number]):FinanceTransaction=>({id:p.transactionId||p.id,type:'income',status:p.state||'pending',category:p.origin||p.method,description:p.description,amount:p.amount,date:p.date,clientId:p.clientId,paymentMethod:p.source==='stripe'?'stripe':p.paymentMethod as FinanceTransaction['paymentMethod'],isRecurring:false});
+  const rows=forecastAED(paymentsForMonth(paymentAgenda.master,key),exchangeRates);
+  const asTransaction=(p:typeof rows[number]):FinanceTransaction=>({id:p.transactionId||p.id,type:'income',status:p.state||'pending',category:p.origin||p.method,description:p.description,currency:'AED',amount:p.amount,date:p.date,clientId:p.clientId,paymentMethod:p.source==='stripe'?'stripe':p.paymentMethod as FinanceTransaction['paymentMethod'],isRecurring:false});
   const pendingItems=rows.filter(p=>p.state!=='paid'&&(p.historical||p.awaitingActivation||p.state==='pending')).map(asTransaction);
   const paidItems=rows.filter(p=>p.state==='paid').map(asTransaction);
   const recurringItems=rows.filter(p=>p.state!=='paid'&&!p.historical&&!p.awaitingActivation&&p.state!=='pending').map(p=>({transaction:asTransaction(p),date:new Date(p.date+'T12:00:00'),amount:p.amount}));
-  const pendingTotal = pendingItems.reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0);
-  const paidTotal = paidItems.reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0);
-  const recurringTotal = recurringItems.reduce((sum, item) => sum + item.amount, 0);
+  const pendingTotal = totalAED(pendingItems);
+  const paidTotal = totalAED(paidItems);
+  const recurringTotal = totalAED(recurringItems);
   return {
-   key,
+   key,rows,
    label: monthDate.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }),
    shortLabel: monthDate.toLocaleDateString('es-ES', { month: 'short', year: '2-digit' }).replace('.', ''),
    pendingItems,
@@ -3616,9 +3623,9 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   </div>
 
   <section className="finance-simple-summary" aria-label="Resumen de este mes">
-   <button onClick={() => { setForecastMonth(forecastMonths[0].key); setActiveTab('forecast'); }}><span>Cobrado este mes</span><strong>{forecastMonths[0].paidTotal.toLocaleString('es-ES', {style:'currency',currency:forecastCurrency})}</strong><small>Ingresos confirmados</small></button>
-   <button onClick={() => { setForecastMonth(forecastMonths[0].key); setActiveTab('forecast'); }}><span>Por cobrar este mes</span><strong>{(forecastMonths[0].pendingTotal + forecastMonths[0].recurringTotal).toLocaleString('es-ES', {style:'currency',currency:forecastCurrency})}</strong><small>Pendientes + cuotas previstas</small></button>
-   <button onClick={() => setActiveTab('forecast')}><span>Previsión del mes</span><strong>{forecastMonths[0].total.toLocaleString('es-ES', {style:'currency',currency:forecastCurrency})}</strong><small>Cobrado + previsto · {forecastCurrency}</small></button>
+   <button onClick={() => { setForecastMonth(forecastMonths[0].key); setActiveTab('forecast'); }}><span>Cobrado este mes</span><strong>{summaryAED(forecastMonths[0].paidTotal)}</strong><small>Ingresos confirmados</small></button>
+   <button onClick={() => { setForecastMonth(forecastMonths[0].key); setActiveTab('forecast'); }}><span>Por cobrar este mes</span><strong>{summaryAED((forecastMonths[0].pendingTotal + forecastMonths[0].recurringTotal))}</strong><small>Pendientes + cuotas previstas</small></button>
+   <button onClick={() => setActiveTab('forecast')}><span>Previsión del mes</span><strong>{summaryAED(forecastMonths[0].total)}</strong><small>Cobrado + previsto · {forecastCurrency}</small></button>
   </section>
   {syncStatus === 'error' && <p role="alert" className="rounded-xl border border-rose-400/30 p-4 text-sm text-rose-400">No se han podido sincronizar las finanzas. Comprueba la conexión antes de registrar cambios.</p>}
   {/* Navigation Inside Finance Module */}
@@ -3634,7 +3641,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
    {activeTab === 'transactions'  ?
    `${filteredTxs.length} movimientos visibles` 
    : activeTab === 'forecast' ?
-    `${selectedForecast?.total.toLocaleString('es-ES', { minimumFractionDigits: 2 }) || '0,00'} ${forecastCurrency} previstos`
+    `${summaryAED(selectedForecast.total)} previstos`
    : activeTab === 'recurring'  ?
     `${stripePlans.length} planes Stripe · ${unpaidStripeRecurrences.length} pendientes sin contabilizar · ${manualRecurring.length} manuales`
     : activeTab === 'stripe' ?
@@ -3650,7 +3657,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   {activeTab === 'expenses' && <CompanyPayments transactions={transactions} contacts={contacts} onRefresh={()=>{void db.getFinanceTransactions().then(setTransactions);paymentAgenda.refresh();}} />}
   {/* Monthly income forecast */}
   {activeTab === 'forecast' && selectedForecast && (
-  <div className="space-y-5"><label>Divisa <select value={forecastCurrency} onChange={e=>setForecastCurrency(e.target.value)}>{forecastCurrencies.map(currency=><option key={currency}>{currency}</option>)}</select></label>{paymentAgenda.error&&<p role="alert">{paymentAgenda.error}</p>}
+  <div className="space-y-5">{paymentAgenda.error&&<p role="alert">{paymentAgenda.error}</p>}
    {stripeFinanceError && <p role="status" className="rounded-xl border border-amber-400/20 p-3 text-xs text-amber-400">No se ha podido actualizar Stripe. La previsión puede estar incompleta. {stripeFinanceError}</p>}
    {stripeFinanceLoading && !stripeFinanceOverview && <p role="status" className="text-xs text-slate-400">Cargando suscripciones de Stripe para completar la previsión…</p>}
    <section className="relative overflow-hidden rounded-3xl border border-cyan-300/15 bg-gradient-to-br from-cyan-400/[0.08] via-[#08111d]/80 to-emerald-400/[0.04] p-5 sm:p-6">
@@ -3663,13 +3670,13 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      </div>
      <div className="rounded-2xl border border-cyan-300/15 bg-black/25 px-5 py-3 text-right">
       <span className="block text-[8px] font-black uppercase tracking-widest text-cyan-300">Total del mes · cobrado + previsto</span>
-      <strong className="mt-1 block text-3xl font-black text-white">{selectedForecast.total.toLocaleString('es-ES', { minimumFractionDigits: 2 })} {forecastCurrency}</strong>
+      <strong className="mt-1 block text-3xl font-black text-white">{summaryAED(selectedForecast.total)}</strong>
      </div>
     </div>
     <div className="relative mt-5 grid gap-3 sm:grid-cols-3">
-     <div className="rounded-2xl border border-amber-300/10 bg-amber-300/[0.055] p-4"><span className="text-[8px] font-black uppercase tracking-wider text-amber-300">Pendientes del mes</span><strong className="mt-2 block text-xl text-white">{selectedForecast.pendingTotal.toLocaleString('es-ES', { minimumFractionDigits: 2 })} {forecastCurrency}</strong><small className="mt-1 block text-[9px] text-slate-500">{selectedForecast.pendingItems.length} cobro{selectedForecast.pendingItems.length === 1 ? '' : 's'} pendiente{selectedForecast.pendingItems.length === 1 ? '' : 's'}</small></div>
-     <div className="rounded-2xl border border-violet-300/10 bg-violet-300/[0.055] p-4"><span className="text-[8px] font-black uppercase tracking-wider text-violet-300">Cuotas previstas por cobrar</span><strong className="mt-2 block text-xl text-white">{selectedForecast.recurringTotal.toLocaleString('es-ES', { minimumFractionDigits: 2 })} {forecastCurrency}</strong><small className="mt-1 block text-[9px] text-slate-500">{selectedForecast.recurringItems.length} cuota{selectedForecast.recurringItems.length === 1 ? '' : 's'} prevista{selectedForecast.recurringItems.length === 1 ? '' : 's'}</small></div>
-     <div className="rounded-2xl border border-emerald-300/10 bg-emerald-300/[0.055] p-4"><span className="text-[8px] font-black uppercase tracking-wider text-emerald-300">Ya cobrado</span><strong className="mt-2 block text-xl text-white">{selectedForecast.paidTotal.toLocaleString('es-ES', { minimumFractionDigits: 2 })} {forecastCurrency}</strong><small className="mt-1 block text-[9px] text-slate-500">{selectedForecast.paidItems.length} cobros registrados en el mes</small></div>
+     <div className="rounded-2xl border border-amber-300/10 bg-amber-300/[0.055] p-4"><span className="text-[8px] font-black uppercase tracking-wider text-amber-300">Pendientes del mes</span><strong className="mt-2 block text-xl text-white">{summaryAED(selectedForecast.pendingTotal)}</strong><small className="mt-1 block text-[9px] text-slate-500">{selectedForecast.pendingItems.length} cobro{selectedForecast.pendingItems.length === 1 ? '' : 's'} pendiente{selectedForecast.pendingItems.length === 1 ? '' : 's'}</small></div>
+     <div className="rounded-2xl border border-violet-300/10 bg-violet-300/[0.055] p-4"><span className="text-[8px] font-black uppercase tracking-wider text-violet-300">Cuotas previstas por cobrar</span><strong className="mt-2 block text-xl text-white">{summaryAED(selectedForecast.recurringTotal)}</strong><small className="mt-1 block text-[9px] text-slate-500">{selectedForecast.recurringItems.length} cuota{selectedForecast.recurringItems.length === 1 ? '' : 's'} prevista{selectedForecast.recurringItems.length === 1 ? '' : 's'}</small></div>
+     <div className="rounded-2xl border border-emerald-300/10 bg-emerald-300/[0.055] p-4"><span className="text-[8px] font-black uppercase tracking-wider text-emerald-300">Ya cobrado</span><strong className="mt-2 block text-xl text-white">{summaryAED(selectedForecast.paidTotal)}</strong><small className="mt-1 block text-[9px] text-slate-500">{selectedForecast.paidItems.length} cobros registrados en el mes</small></div>
     </div>
    </section>
 
@@ -3679,28 +3686,28 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      {forecastMonths.map((month, index) => (
       <button key={month.key} type="button" onClick={() => setForecastMonth(month.key)} className={`rounded-2xl border p-3 text-left transition ${forecastMonth === month.key ? 'border-cyan-300/35 bg-cyan-300/10 shadow-lg shadow-cyan-400/5' : 'border-white/[0.06] bg-black/20 hover:border-white/15 hover:bg-white/[0.025]'}`}>
        <span className={`block text-[8px] font-black uppercase tracking-wider ${forecastMonth === month.key ? 'text-cyan-300' : 'text-slate-500'}`}>{index === 0 ? 'Este mes' : month.shortLabel}</span>
-       <strong className="mt-2 block text-sm text-white">{month.total.toLocaleString('es-ES', { maximumFractionDigits: 2 })} {forecastCurrency}</strong>
+       <strong className="mt-2 block text-sm text-white">{summaryAED(month.total)}</strong>
        <span className="mt-1 block text-[8px] text-slate-600">{month.paidItems.length + month.pendingItems.length + month.recurringItems.length} movimientos</span>
       </button>
      ))}
     </div>
    </section>
-
+   {paymentAgenda.loading&&!paymentAgenda.updated?<p>Cargando calendario…</p>:<div key={selectedForecast.key}><ForecastCalendar month={selectedForecast.key} rows={selectedForecast.rows}/></div>}
    <div className="grid gap-5 xl:grid-cols-2">
     <section className="overflow-hidden rounded-3xl border border-amber-300/10 bg-[#0b1329]/20">
-     <div className="border-b border-white/[0.06] p-4"><span className="text-[9px] font-black uppercase tracking-widest text-amber-300">Pendientes con fecha en el mes</span><h4 className="mt-1 text-sm font-bold text-white">{selectedForecast.pendingItems.length} cobros · {selectedForecast.pendingTotal.toLocaleString('es-ES', { minimumFractionDigits: 2 })} {forecastCurrency}</h4></div>
-     {selectedForecast.pendingItems.length === 0 ? <div className="p-10 text-center text-xs text-slate-500">No hay ingresos pendientes fechados para este mes.</div> : <div className="divide-y divide-white/[0.05]">{selectedForecast.pendingItems.sort((a, b) => a.date.localeCompare(b.date)).map(transaction => <div key={transaction.id} className="flex items-center justify-between gap-4 p-4"><div className="min-w-0"><p className="truncate text-xs font-bold text-white">{getCleanBillingConcept(transaction.description)}</p><p className="mt-1 break-words text-[11px] font-semibold text-slate-300">Empresa / cliente: {getForecastPayer(transaction)}</p><p className="mt-1 font-mono text-[9px] text-slate-500">{parseFinanceDate(transaction.date)?.toLocaleDateString('es-ES')} · {transaction.category}</p></div><strong className="shrink-0 font-mono text-sm text-amber-300">{Number(transaction.amount || 0).toLocaleString('es-ES', { minimumFractionDigits: 2 })} {forecastCurrency}</strong></div>)}</div>}
+     <div className="border-b border-white/[0.06] p-4"><span className="text-[9px] font-black uppercase tracking-widest text-amber-300">Pendientes con fecha en el mes</span><h4 className="mt-1 text-sm font-bold text-white">{selectedForecast.pendingItems.length} cobros · {summaryAED(selectedForecast.pendingTotal)}</h4></div>
+     {selectedForecast.pendingItems.length === 0 ? <div className="p-10 text-center text-xs text-slate-500">No hay ingresos pendientes fechados para este mes.</div> : <div className="divide-y divide-white/[0.05]">{selectedForecast.pendingItems.sort((a, b) => a.date.localeCompare(b.date)).map(transaction => <div key={transaction.id} className="flex items-center justify-between gap-4 p-4"><div className="min-w-0"><p className="truncate text-xs font-bold text-white">{getCleanBillingConcept(transaction.description)}</p><p className="mt-1 break-words text-[11px] font-semibold text-slate-300">Empresa / cliente: {getForecastPayer(transaction)}</p><p className="mt-1 font-mono text-[9px] text-slate-500">{parseFinanceDate(transaction.date)?.toLocaleDateString('es-ES')} · {transaction.category}</p></div><strong className="shrink-0 font-mono text-sm text-amber-300">{summaryAED(transaction.amount)}</strong></div>)}</div>}
     </section>
     <section className="overflow-hidden rounded-3xl border border-violet-300/10 bg-[#0b1329]/20">
-     <div className="border-b border-white/[0.06] p-4"><span className="text-[9px] font-black uppercase tracking-widest text-violet-300">Cuotas recurrentes previstas</span><h4 className="mt-1 text-sm font-bold text-white">{selectedForecast.recurringItems.length} cuotas · {selectedForecast.recurringTotal.toLocaleString('es-ES', { minimumFractionDigits: 2 })} {forecastCurrency}</h4></div>
-     {selectedForecast.recurringItems.length === 0 ? <div className="p-10 text-center text-xs text-slate-500">No hay ingresos recurrentes previstos para este mes.</div> : <div className="divide-y divide-white/[0.05]">{selectedForecast.recurringItems.sort((a, b) => a.date.getTime() - b.date.getTime()).map((item, index) => <div key={`${item.transaction.id}_${item.date.toISOString()}_${index}`} className="flex items-center justify-between gap-4 p-4"><div className="min-w-0"><p className="truncate text-xs font-bold text-white">{getCleanBillingConcept(item.transaction.description)}</p><p className="mt-1 break-words text-[11px] font-semibold text-slate-300">Empresa / cliente: {getForecastPayer(item.transaction)}</p><p className="mt-1 font-mono text-[9px] text-slate-500">{item.date.toLocaleDateString('es-ES')} · {item.transaction.recurrencePeriod === 'weekly' ? 'Semanal' : item.transaction.recurrencePeriod === 'quarterly' ? 'Trimestral' : item.transaction.recurrencePeriod === 'yearly' ? 'Anual' : 'Mensual'}</p></div><strong className="shrink-0 font-mono text-sm text-violet-300">{item.amount.toLocaleString('es-ES', { minimumFractionDigits: 2 })} {forecastCurrency}</strong></div>)}</div>}
+     <div className="border-b border-white/[0.06] p-4"><span className="text-[9px] font-black uppercase tracking-widest text-violet-300">Cuotas recurrentes previstas</span><h4 className="mt-1 text-sm font-bold text-white">{selectedForecast.recurringItems.length} cuotas · {summaryAED(selectedForecast.recurringTotal)}</h4></div>
+     {selectedForecast.recurringItems.length === 0 ? <div className="p-10 text-center text-xs text-slate-500">No hay ingresos recurrentes previstos para este mes.</div> : <div className="divide-y divide-white/[0.05]">{selectedForecast.recurringItems.sort((a, b) => a.date.getTime() - b.date.getTime()).map((item, index) => <div key={`${item.transaction.id}_${item.date.toISOString()}_${index}`} className="flex items-center justify-between gap-4 p-4"><div className="min-w-0"><p className="truncate text-xs font-bold text-white">{getCleanBillingConcept(item.transaction.description)}</p><p className="mt-1 break-words text-[11px] font-semibold text-slate-300">Empresa / cliente: {getForecastPayer(item.transaction)}</p><p className="mt-1 font-mono text-[9px] text-slate-500">{item.date.toLocaleDateString('es-ES')} · {item.transaction.recurrencePeriod === 'weekly' ? 'Semanal' : item.transaction.recurrencePeriod === 'quarterly' ? 'Trimestral' : item.transaction.recurrencePeriod === 'yearly' ? 'Anual' : 'Mensual'}</p></div><strong className="shrink-0 font-mono text-sm text-violet-300">{summaryAED(item.amount)}</strong></div>)}</div>}
     </section>
    </div>
    <section className="overflow-hidden rounded-3xl border border-emerald-300/15 bg-emerald-300/[0.04]">
-    <div className="border-b border-white/[0.06] p-4"><span className="text-[9px] font-black uppercase tracking-widest text-emerald-300">Ya cobrado en el mes</span><h4 className="mt-1 text-sm font-bold text-white">{selectedForecast.paidItems.length} cobros · {selectedForecast.paidTotal.toLocaleString('es-ES', { minimumFractionDigits: 2 })} {forecastCurrency}</h4></div>
+    <div className="border-b border-white/[0.06] p-4"><span className="text-[9px] font-black uppercase tracking-widest text-emerald-300">Ya cobrado en el mes</span><h4 className="mt-1 text-sm font-bold text-white">{selectedForecast.paidItems.length} cobros · {summaryAED(selectedForecast.paidTotal)}</h4></div>
     {selectedForecast.paidItems.length === 0 ? <p className="p-8 text-center text-xs text-slate-500">Todavía no hay ingresos cobrados registrados para este mes.</p> : <div className="divide-y divide-white/[0.05]">{[...selectedForecast.paidItems].sort((a, b) => a.date.localeCompare(b.date)).map(transaction => <div key={transaction.id} className="flex items-center justify-between gap-4 p-4">
      <div className="min-w-0"><p className="break-words text-xs font-bold text-white">{getCleanBillingConcept(transaction.description)}</p><p className="mt-1 break-words text-[11px] font-semibold text-slate-300">Empresa / cliente: {getForecastPayer(transaction)}</p><p className="mt-1 font-mono text-[9px] text-slate-500">{parseFinanceDate(transaction.date)?.toLocaleDateString('es-ES')} · {transaction.category}</p></div>
-     <div className="shrink-0 text-right"><span className="mb-1 block text-[9px] font-bold text-emerald-300">Cobrado</span><strong className="font-mono text-sm text-emerald-300">{Number(transaction.amount || 0).toLocaleString('es-ES', { minimumFractionDigits: 2 })} {forecastCurrency}</strong></div>
+     <div className="shrink-0 text-right"><span className="mb-1 block text-[9px] font-bold text-emerald-300">Cobrado</span><strong className="font-mono text-sm text-emerald-300">{summaryAED(transaction.amount)}</strong></div>
     </div>)}</div>}
    </section>
   </div>
@@ -3970,7 +3977,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
        </div>
        </td>
        <td className="p-3 align-middle">
-        <span className="finance-method">{t.paymentMethod === 'stripe' ? stripeMethodLabel(stripeDetailsFor(t)[0]?.method) : t.paymentMethod === 'cash' ? 'Efectivo' : 'Transferencia'}</span>
+        <span className="finance-method">{t.paymentMethod === 'stripe' ? stripeMethodLabel(stripeDetailsFor(t)[0]?.method) : t.paymentMethod === 'cash' ? 'Efectivo' : t.paymentMethod === 'card' ? 'Tarjeta' : 'Transferencia'}</span>
        </td>
        <td className="p-3 text-left align-middle finance-category">
        <span className={`text-[8px] font-mono border px-2 py-0.5 rounded-md uppercase tracking-wider font-bold ${tagStyle}`}>
@@ -4204,11 +4211,11 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   <section aria-label="Saldo disponible de Althera" className="flex flex-col gap-3 rounded-3xl border border-cyan-300/20 bg-cyan-300/[0.06] p-5 sm:flex-row sm:items-center sm:justify-between">
    <div>
     <h3 className="text-sm font-bold text-white">Saldo disponible de Althera</h3>
-    <p className="mt-1 text-xs text-slate-400">Stripe Emiratos disponible + Wio Emiratos + efectivo. Los traspasos en tránsito se muestran aparte.</p>
+    <p className="mt-1 text-xs text-slate-400">Stripe disponible, Wio y efectivo tras reservar pagos puntuales de Wio. Sin descontar nóminas recurrentes.</p>
    </div>
    <div className="sm:text-right" aria-live="polite">
     <strong className={`block whitespace-nowrap text-3xl font-black ${grossCashBalance >= 0 ? 'text-white' : 'text-rose-300'}`}>
-     {wioState.balance===null ? 'Pendiente de conciliar Wio' : stripeFunds ? reportMoney(grossCashBalance) : stripeFundsError ? 'No disponible' : 'Cargando…'}
+     {wioState.balance===null ? 'Pendiente de conciliar Wio' : stripeFunds ? (reportCurrency==='AED'?formatAED(availableAED):reportMoney(grossCashBalance-reservedEuro)) : stripeFundsError ? 'No disponible' : 'Cargando…'}
     </strong>
     {stripeFundsError && <p className="mt-1 text-xs text-amber-300">{stripeFunds ? 'Pendiente de actualizar el saldo de Stripe.' : 'No se pudo obtener el saldo de Stripe.'}</p>}
    </div>
@@ -4274,7 +4281,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      { label: 'Ingresos', value: totalIncomes, note: 'Cobrados en el periodo', icon: ArrowUpRight, accent: 'text-cyan-300', glow: 'from-cyan-400/[0.18]' },
      { label: 'Gastos', value: totalExpenses, note: 'Pagados en el periodo', icon: ArrowDownLeft, accent: 'text-rose-300', glow: 'from-rose-400/[0.18]' },
      { label: 'Comisiones', value: commercialSalaries, note: 'Devengadas · liquidadas y pendientes', icon: Briefcase, accent: 'text-violet-300', glow: 'from-violet-400/[0.18]' },
-     { label: 'Caja real', value: netCashBalance, note: 'Cuentas y efectivo − comisiones', icon: ShieldCheck, accent: 'text-sky-300', glow: 'from-sky-400/[0.18]' },
+     { label: 'Caja real', value: netCashBalance, note: 'Cuentas y efectivo − reservas puntuales − comisiones', icon: ShieldCheck, accent: 'text-sky-300', glow: 'from-sky-400/[0.18]' },
      { label: analyticsRange === 'month' ? 'Cash del mes' : 'Cash histórico', value: periodCashFlow, note: 'Ingresos − gastos en efectivo', icon: Banknote, accent: periodCashFlow >= 0 ? 'text-lime-300' : 'text-rose-300', glow: periodCashFlow >= 0 ? 'from-lime-400/[0.18]' : 'from-rose-400/[0.18]', isCashFlow: true },
      { label: 'Gastos cobrados', value: consolidatedExpenses, note: 'Pagos ya liquidados', icon: CreditCard, accent: 'text-pink-300', glow: 'from-pink-400/[0.18]' },
     ]).map(metric => {

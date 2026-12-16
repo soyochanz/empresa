@@ -1,3 +1,5 @@
+import {useExchangeRates} from '../utils/useExchangeRates';
+import {indicativeAED} from '../utils/forecastAED';
 import ServicePlanner from './ServicePlanner';
 import CalendarMobile from './CalendarMobile';
 import './calendarMobile.css';
@@ -5,7 +7,7 @@ import React, { useState } from 'react';
 import { CalendarEvent, ClientContact, Screen, Note } from '../types';
 import { PanelUser } from '../mockData';
 import {PaymentRows} from './UpcomingPayments';
-import {paymentMoney,type ScheduledPayment} from '../utils/paymentSchedule';
+import {type ScheduledPayment} from '../utils/paymentSchedule';
 import ProductNeedsSummary from './ProductNeedsSummary';
 import {
  Plus, 
@@ -82,6 +84,7 @@ export default function CalendarScreen({
  onAddProfile,
  comercialesList
 }: CalendarScreenProps) {
+ const {rates}=useExchangeRates();
  
  // High-fidelity pre-selected event (Product Sync)
  const [selectedEventId, setSelectedEventId] = useState<string>('');
@@ -596,7 +599,7 @@ export default function CalendarScreen({
       {isToday && <span className="w-1.5 h-1.5 bg-blue-500 rounded-full animate-ping" />}
      </div>
 
-     {payments.filter(p=>p.date===formattedDayStr).map(p=><button type="button" key={p.id} className={`pay-chip ${p.source}`} onClick={e=>{e.stopPropagation();setCurrentDay(day);}}>{paymentMoney(p)} · {p.customer}<span>{p.method}{p.overdue?' · Vencido':p.estimated?' · Previsión':''}</span></button>)}
+     {payments.filter(p=>p.date===formattedDayStr).map(p=><button type="button" key={p.id} className={`pay-chip ${p.source}`} onClick={e=>{e.stopPropagation();setCurrentDay(day);}}>{indicativeAED(p,rates)} · {p.customer}<span>{p.method}{p.overdue?' · Vencido':p.estimated?' · Previsión':''}</span></button>)}
      <div className="calendar-day-dots" aria-hidden="true">{dayEvents.length>0&&<i className="task-dot"/>}{payments.some(p=>p.date===formattedDayStr)&&<i className="payment-dot"/>}</div>
      {/* Event Chips */}
      <div className="calendar-event-chips space-y-1 overflow-hidden">

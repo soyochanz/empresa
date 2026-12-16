@@ -12,5 +12,8 @@ export function wioTreasury(transactions:FinanceTransaction[],rates?:ExchangeRat
  for(const t of paid){if(balanceAED===null)break;balanceAED+=(t.type==='income'?1:-1)*Math.round(t.amount*100);}
  balanceAED=balanceAED===null?null:balanceAED/100;
  const balance=balanceAED===null?null:convertCurrency(balanceAED,'AED','EUR',rates);
- return {opening,movements,balance,balanceAED,unresolved};
+ const pending=transactions.filter(t=>t.paymentAccount==='wio_uae'&&!t.isRecurring&&!t.excludedFromLedger&&t.status==='pending'&&t.type==='expense');
+ const reserved=pending.reduce((sum,t)=>sum+Math.round((convertCurrency(t.amount,t.currency||'EUR','AED',rates)??NaN)*100),0);
+ const availableAED=balanceAED===null||!Number.isFinite(reserved)?null:(Math.round(balanceAED*100)-reserved)/100;
+ return {opening,movements,balance,balanceAED,unresolved,reservedAED:reserved/100,availableAED,pending};
 }
