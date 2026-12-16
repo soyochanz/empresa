@@ -25,6 +25,10 @@ const gateway = createPublicGateway({dist, backend: `http://127.0.0.1:${backendP
 await new Promise<void>(resolve => gateway.once('listening', resolve));
 const base = `http://127.0.0.1:${(gateway.address() as any).port}`;
 try {
+  const invalid = await fetch(base + '/diseno/invalid');
+  assert.equal(invalid.status,404);
+  assert.equal(invalid.headers.get('x-althera-design'),'1');
+  assert.match(invalid.headers.get('content-security-policy')!,/sandbox allow-scripts/);
   for (const route of ['/', '/es', '/en/privacy']) assert.match(await (await fetch(base + route)).text(), /https:\/\/altherasolutions.com public/);
   for (const route of ['/', '/es', '/en']) {
     const response = await fetch(base + route);

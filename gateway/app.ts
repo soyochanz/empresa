@@ -1,4 +1,5 @@
 import express from 'express';
+import { designPreview } from './design';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -61,6 +62,7 @@ export function createPublicGateway(options: { dist: string; backend: string; pu
     }
     next();
   });
+  app.use(designPreview);
   app.use((req, res) => {
     // No body parser here: Stripe's exact bytes and signature must reach Render unchanged.
     const headers = { ...req.headers };
