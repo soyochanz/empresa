@@ -2,7 +2,7 @@ import {stripeMethodLabel,type StripePaymentDetail} from './stripePaymentDetails
 import { assertInvoiceTotals } from './invoiceTotals';
 import { reconcileInvoicePayments } from './invoiceAttachment';
 import { FinanceTransaction, Invoice } from '../types';
-import html2pdf from 'html2pdf.js';
+
 
 export interface InvoiceHtmlOptions {
  transactions?: FinanceTransaction[];
@@ -172,6 +172,7 @@ export const createInvoicePdf = async (html: string, filename: string): Promise<
    jsPDF: pdfOptions,
    pagebreak: { mode: ['css'] }
   };
+  const {default:html2pdf}=await import('html2pdf.js');
   return await html2pdf().set(exportOptions).from(host.querySelector<HTMLElement>('.invoice') || host).outputPdf('blob');
  } finally {
   host.remove();

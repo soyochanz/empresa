@@ -1199,7 +1199,9 @@ app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), async
   }
 });
 
+import {registerClientDesk} from './api/clientDesk';
 app.use(express.json());
+registerClientDesk(app,supabaseAdmin,stripeAccounts,getContactMetadataValue,writeContactMetadataValues);
 registerFutureInstallments(app,supabaseAdmin,requireAdminAuth, id=>stripeAccounts().owner('subscriptions',id),syncStripeSubscriptionToContact);
 registerForecastExclusions(app, supabaseAdmin, requireAdminAuth);
 registerFinanceIcons(app, supabaseAdmin, requireAdminAuth);
