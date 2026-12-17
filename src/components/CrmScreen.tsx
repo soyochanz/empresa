@@ -1,3 +1,7 @@
+import {WioButton} from './WioReceiptFields';
+import {manualBank,withReceipt} from '../utils/wioReceipt';
+import WioReceiptFields from './WioReceiptFields';
+import {settleWio,type ReceiptDraft} from '../utils/wioReceipt';
 import ClientServices from './ClientServices';
 import {canChangeMethod, methodTarget, storedRecurrences} from "../utils/methodTarget";
 import {ScheduleMethod, ClientMethod, CheckoutChoice, initialChoice} from './ClientMethods';
@@ -353,14 +357,16 @@ export default function CrmScreen({
    && item.transaction.type === 'income'
    && transactionBelongsToContact(item.transaction, selectedContact, selectedClientInvoices)) : [],
  [transactions, recurrenceMonth, selectedContact, selectedClientInvoices]);
- const registerClientRecurrence = async (item: PendingFinanceItem, method: 'cash' | 'transfer' | 'card', account?: FinanceTransaction['paymentAccount']) => {
+ const registerClientRecurrence = async (item: PendingFinanceItem, method: 'cash' | 'transfer' | 'card', account?: FinanceTransaction['paymentAccount'], draft:ReceiptDraft={}) => {
   if (recurrenceBusy.current) return;
   const current = clientPendingRecurrences.find(candidate => candidate.id === item.id);
   if (!current) return;
   recurrenceBusy.current = true;
   setRegisteringRecurrence(new Set([item.id]));
   try {
-   const payment: FinanceTransaction = { ...current.transaction, status: 'paid', paymentMethod: method, paymentAccount: account, paidAt: new Date().toISOString() };
+   const payment: FinanceTransaction = { ...current.transaction,
+    wioReceipt:current.transaction.type==='income'&&account==='wio_uae'?settleWio(draft,current.transaction.amount,current.transaction.currency||'EUR'):undefined,
+    status: 'paid', paymentMethod: method, paymentAccount: account, paidAt: new Date().toISOString() };
    await db.registerPendingFinanceTransaction(payment, current.existing);
    setTransactions(previous => [payment, ...previous.filter(tx => tx.id !== payment.id)]);
    onRefreshFinance?.();
@@ -512,7 +518,7 @@ export default function CrmScreen({
  setStripeEmailInput(selectedContact?.email || '');
 
  setChargePlan('once');
- setChargePaymentMethod('stripe');
+ setDirect({});setChargePaymentMethod('stripe');
  setChargeRecurrenceLimited(false);
  setChargeRecurrenceCount('12');
  }, [selectedContactId, selectedContact?.email]);
@@ -1513,6 +1519,8 @@ React.useEffect(() => {
  // Connected Accounting & Invoice state definitions
  const [loadingFinancials, setLoadingFinancials] = useState(false);
  const [showAddPaymentModal, setShowAddPaymentModal] = useState(false);
+ const [receipt,setReceipt]=useState<ReceiptDraft>({});
+ const [direct,setDirect]=useState<ReceiptDraft>({});
  const [paymentAmount, setPaymentAmount] = useState('');
  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'transfer' | 'stripe'>('transfer');
  const [paymentAccount, setPaymentAccount] = useState<FinanceTransaction['paymentAccount']>('wio_uae');
@@ -1537,6 +1545,7 @@ React.useEffect(() => {
   const linkedInvoice = transaction
    ? invoices.find(invoice => invoice.id === transaction.invoiceId || invoice.items.some(item => item.pendingTxId === transaction.id || item.id === transaction.id))
    : undefined;
+  setReceipt({});
   setSettlingTransactionId(transaction?.id || null);
   setPaymentAmount(transaction ? String(Number(transaction.amount || 0)) : '');
   setPaymentMethod(transaction?.paymentMethod === 'cash' || transaction?.paymentMethod === 'stripe' ? transaction.paymentMethod : 'transfer');
@@ -1774,7 +1783,7 @@ React.useEffect(() => {
    description: `Pago Factura Autogenerado: ${inv.id} - ${inv.clientName}`,
    isRecurring: false,
    status: 'paid',
-   paymentMethod: 'transfer',
+   paymentMethod: 'transfer',paymentAccount:'wio_uae',wioReceipt:{state:'transit'},currency:inv.currency||'EUR',clientId:inv.clientId,
    invoiceId: inv.id
   };
   // Update local transaction state
@@ -1815,6 +1824,7 @@ React.useEffect(() => {
    }
    const updatedTransaction: FinanceTransaction = {
     ...pendingTransaction,
+    wioReceipt:paymentMethod==='transfer'?settleWio(receipt,amt,pendingTransaction.currency||'EUR'):undefined,
     amount: amt,
     date: paymentDate,
     description: paymentDesc.trim() || pendingTransaction.description,
@@ -1876,6 +1886,7 @@ React.useEffect(() => {
   paidAt: paymentStatus === 'paid' ? new Date().toISOString() : undefined,
   paymentMethod: paymentMethod,
   paymentAccount: paymentMethod === 'transfer' ? paymentAccount : undefined,
+  wioReceipt:paymentMethod==='transfer'&&paymentStatus==='paid'?settleWio(receipt,amt,selectedPaymentInvoice?.currency||selectedContact.currency||'EUR'):undefined,
   invoiceId: finalInvoiceId,
   currency: selectedPaymentInvoice?.currency || selectedContact.currency || 'EUR',
   clientId: selectedContact.id,
@@ -2551,6 +2562,9 @@ React.useEffect(() => {
      description: `${concept} - Cuota ${index + 1} de ${installmentCount}${isPaidNow ? '' : ' (Pendiente)'}`,
      status: isPaidNow ? 'paid' : 'pending',
      paymentMethod: chargePaymentMethod,
+     currency:contact.currency||'EUR',
+     paymentAccount:chargePaymentMethod==='transfer'?'wio_uae':undefined,
+     wioReceipt:isPaidNow&&chargePaymentMethod==='transfer'?settleWio(direct,installmentAmount,contact.currency||'EUR'):undefined,
      clientId: contact.id,
      stripePlanId,
      stripeInstallmentIndex: index + 1,
@@ -2589,7 +2603,7 @@ React.useEffect(() => {
 
    await Promise.all(plannedTransactions.map(transaction => db.insertFinanceTransaction(transaction)));
    setTransactions(previous => [...plannedTransactions, ...previous]);
-   setChargeSuccess(isStripe ? 'Enlace de cuotas listo para compartir.' : `Plan de ${installmentCount} cuotas registrado.`);
+   setDirect({});setChargeSuccess(isStripe ? 'Enlace de cuotas listo para compartir.' : `Plan de ${installmentCount} cuotas registrado.`);
    return;
   }
 
@@ -2711,12 +2725,15 @@ React.useEffect(() => {
     date: toLocalDateKey(today),
     description: concept,
     status: 'paid',
+    currency:contact.currency||'EUR',
+    paymentAccount:chargePaymentMethod==='transfer'?'wio_uae':undefined,
+    wioReceipt:chargePaymentMethod==='transfer'?settleWio(direct,amountNumber,contact.currency||'EUR'):undefined,
     paymentMethod: chargePaymentMethod,
     clientId: contact.id,
    };
    await db.insertFinanceTransaction(paidTransaction);
    setTransactions(previous => [paidTransaction, ...previous]);
-   setChargeSuccess('Pago registrado correctamente.');
+   setDirect({});setChargeSuccess('Pago registrado correctamente.');
   }
  } catch (err: any) {
   console.error(err);
@@ -4224,7 +4241,7 @@ React.useEffect(() => {
         key={option.value}
         type="button"
         onClick={() => {
-         setChargePaymentMethod(option.value);
+         setDirect({});setChargePaymentMethod(option.value);
          setGeneratedCheckoutUrl('');
          setStripeError('');
          setChargeSuccess('');
@@ -4261,15 +4278,15 @@ React.useEffect(() => {
         step="0.01"
         value={stripeAmount}
         onChange={(event) => {
-         setStripeAmount(event.target.value);
+         setDirect({});setStripeAmount(event.target.value);
          setGeneratedCheckoutUrl('');
          setChargeSuccess('');
         }}
-        aria-label="Importe en euros"
-        className="w-full rounded-lg border border-white/[0.07] bg-black/25 py-2 pl-2.5 pr-6 text-[10px] font-semibold text-slate-100 outline-none transition focus:border-violet-400/45"
+        aria-label={'Importe en '+(selectedContact.currency||'EUR')}
+        className="w-full rounded-lg border border-white/[0.07] bg-black/25 py-2 pl-2.5 pr-9 text-[10px] font-semibold text-slate-100 outline-none transition focus:border-violet-400/45"
         placeholder="0,00"
        />
-       <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-slate-500">€</span>
+       <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-slate-500">{selectedContact.currency||'EUR'}</span>
       </div>
      </div>
 
@@ -4320,11 +4337,12 @@ React.useEffect(() => {
       <div className="mt-2 flex items-center justify-between rounded-lg border border-white/[0.05] bg-white/[0.025] px-2.5 py-2 text-[8.5px] text-slate-500">
        <span>{chargePlan.replace('installments_', '')} cuotas mensuales</span>
        <strong className="font-mono text-slate-300">
-        {(Number(stripeAmount || 0) / Number(chargePlan.replace('installments_', ''))).toFixed(2)} € / cuota
+        {(Number(stripeAmount || 0) / Number(chargePlan.replace('installments_', ''))).toFixed(2)} {selectedContact.currency||'EUR'} / cuota
        </strong>
       </div>
      ) : null}
 
+     {chargePaymentMethod==='transfer'&&chargePlan!=='month'&&chargePlan!=='year'&&<WioReceiptFields draft={direct} set={setDirect} amount={Math.round(Number(stripeAmount)*100/(chargePlan.startsWith('installments_')?Number(chargePlan.split('_')[1]):1))/100} currency={selectedContact.currency}/>}
      {stripeError ? (
       <p className="mt-2 rounded-lg border border-rose-500/15 bg-rose-500/[0.06] px-2.5 py-2 text-[9px] text-rose-300">{stripeError}</p>
      ) : null}
@@ -5037,6 +5055,9 @@ React.useEffect(() => {
          </div>
 
          <div className="finance-actions">
+         {tx.status==='paid'&&manualBank(tx)&&<WioButton tx={tx} label={tx.wioReceipt?.state==='received'?'Editar Wio':'Conciliar Wio'} save={async r=>{
+          const next=withReceipt(tx,r);await db.updateFinanceTransaction(next);setTransactions(prev=>prev.map(x=>x.id===tx.id?next:x));await onRefreshFinance?.();
+         }}/>}
          {tx.recurrenceSourceId && <button type="button" title="Editar importe de esta cuota" onClick={() => editRegisteredRecurrence(tx)} className="p-1 text-blue-400"><Edit className="h-3 w-3" /><span>Editar importe de esta cuota</span></button>}
          {!tx.invoiceId && !clientInvoices.some(inv => inv.items.some(item => item.pendingTxId === tx.id || item.id === tx.id)) && <button type="button" title="Añadir a factura existente" onClick={() => { setChargeToAttach(tx); setChargeInvoiceId(''); }} className="p-1 text-blue-400"><LinkIcon className="h-3 w-3" /><span>Añadir a factura existente</span></button>}
          {isPending && <button type="button" title="Marcar pagado sin sumar a bitácora" onClick={() => setHistoricalPayment(tx)} className="p-1 text-emerald-400"><Check className="h-3 w-3" /><span>Pago fuera de bitácora</span></button>}
@@ -5967,7 +5988,7 @@ React.useEffect(() => {
      required
      readOnly={Boolean(settlingTransactionId)}
      value={paymentAmount}
-     onChange={(e) => setPaymentAmount(e.target.value)}
+     onChange={(e) => {setReceipt({});setPaymentAmount(e.target.value)}}
      placeholder="150.00"
      className={`w-full bg-[#030305] text-slate-200 text-xs border border-white/10 rounded-xl px-3 py-2.5 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none ${settlingTransactionId ? 'cursor-not-allowed opacity-75' : ''}`}
      />
@@ -6039,6 +6060,7 @@ React.useEffect(() => {
     </div>
     )}
 
+    {paymentMethod==='transfer'&&(settlingTransactionId||paymentStatus==='paid')&&<WioReceiptFields draft={receipt} set={setReceipt} amount={Number(paymentAmount)} currency={settlingTransactionId?transactions.find(t=>t.id===settlingTransactionId)?.currency:selectedPaymentInvoiceForForm?.currency||selectedContact?.currency}/>}
     {/* Payment Status (Realizado vs Pendiente) */}
     {settlingTransactionId ? (
     <div className="rounded-xl border border-emerald-400/15 bg-emerald-400/[0.05] px-3 py-2.5 text-[9px] leading-4 text-emerald-200/80">Al confirmar, este movimiento pasará de pendiente a pagado y se actualizará también la factura vinculada.</div>

@@ -1,3 +1,4 @@
+import {encodeReceipt,readReceipt,receiptTag,type WioReceipt} from './utils/wioReceipt';
 import {readRecurrencePrices,writeRecurrencePrices,priceScheduleTag} from './utils/futureInstallments';
 import {currencyCode,type Currency} from './utils/currency';
 import {assignClientCommercial,prepareCommercialWithdrawal} from './utils/commercialLedger';
@@ -1512,6 +1513,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  // to avoid column-not-found errors on any Supabase DB setup.
  _encodeDescription(description: string, metadata: {
  paymentMethod?: 'cash' | 'transfer' | 'stripe' | 'card';
+ wioReceipt?:WioReceipt;
  paymentAccount?: 'wio_uae' | 'revolut_pro' | 'carlos_personal' | 'nacho_personal';
  excludedFromLedger?: boolean;
  paidAt?: string;
@@ -1537,7 +1539,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  recurrenceEndDate?: string;
  recurrenceOccurrenceCount?: number;
  }): string {
- let res = writeRecurrencePrices(description || '',metadata.recurrencePrices || []);
+ let res = writeRecurrencePrices((description || '').replace(receiptTag,''),metadata.recurrencePrices || [])+encodeReceipt(metadata.wioReceipt);
  if(metadata.commissionAssigned!==undefined)res+=` [COMMISSION_ASSIGNED:${metadata.commissionAssigned}]`;
  if(metadata.currency)res+=` [CURRENCY:${metadata.currency}]`;
  if (metadata.commissionFixedAmount !== undefined) res += ` [COMMISSION_FIXED:${metadata.commissionFixedAmount}]`;
@@ -1604,6 +1606,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  _decodeDescription(rawDesc: string): {
  description: string;
  paymentMethod?: 'cash' | 'transfer' | 'stripe' | 'card';
+ wioReceipt?:WioReceipt;
  paymentAccount?: 'wio_uae' | 'revolut_pro' | 'carlos_personal' | 'nacho_personal';
  excludedFromLedger?: boolean;
  paidAt?: string;
@@ -1679,7 +1682,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  }
  cleanDesc = cleanDesc.replace(pmRegex, '');
  while ((match = paymentAccountRegex.exec(cleanDesc)) !== null) paymentAccount = match[1] as typeof paymentAccount;
- cleanDesc = cleanDesc.replace(paymentAccountRegex, '');
+ cleanDesc = cleanDesc.replace(paymentAccountRegex, '').replace(receiptTag,'');
  while ((match = paidAtRegex.exec(cleanDesc)) !== null) paidAt = match[1];
  cleanDesc = cleanDesc.replace(paidAtRegex, '');
 
@@ -1779,6 +1782,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
   recurrencePrices: readRecurrencePrices(rawDesc),
   description: cleanDesc.replace(priceScheduleTag, '').replace(/\s*\[(?:COMMISSION_ASSIGNED|CURRENCY):[^\]]+\]/g,'').replace(/\s*\[COMMISSION_FIXED:[^\]]+\]/g, '').trim(),
   paymentMethod,
+  wioReceipt:readReceipt(rawDesc),
   paymentAccount,
   excludedFromLedger,
   paidAt,
@@ -1831,6 +1835,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
   recurrencePeriod: tx.recurrencePeriod,
   description: decoded.description,
   paymentMethod: decoded.paymentMethod,
+  wioReceipt:decoded.wioReceipt,
   paymentAccount: decoded.paymentAccount,
   paidAt: decoded.paidAt,
   excludedFromLedger: decoded.excludedFromLedger,
@@ -1876,6 +1881,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
   date: transaction.date,
   description: this._encodeDescription(transaction.description, {
    paymentMethod: transaction.paymentMethod,
+   wioReceipt:transaction.wioReceipt,
    paymentAccount: transaction.paymentAccount,
    clientId: transaction.clientId,
    stripePlanId: transaction.stripePlanId,
@@ -1933,7 +1939,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
   throw new Error('Esta cuota ya está registrada. Actualiza el historial.');
  }
  // Confirm the existing pending row atomically, preserving its amount and links.
- const description = this._encodeDescription(existing.description, { ...existing, paidAt: payment.paidAt, paymentMethod: payment.paymentMethod, paymentAccount: payment.paymentAccount });
+ const description = this._encodeDescription(existing.description, { ...existing, wioReceipt:payment.wioReceipt, paidAt: payment.paidAt, paymentMethod: payment.paymentMethod, paymentAccount: payment.paymentAccount });
  const { data, error } = await supabase.from('finance_transactions')
   .update({ status: 'paid', description }).eq('id', existing.id)
   .eq('status', existing.status).eq('isRecurring', false).select('id').maybeSingle();
@@ -1956,6 +1962,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  const { paymentMethod, paymentAccount, excludedFromLedger, paidAt, firstAmount, nextAmount, clientId, stripePlanId, stripeCheckoutUrl, stripeCheckoutSessionId, stripeInvoiceId, stripeInstallmentIndex, stripeInstallmentCount, invoiceId, comercialId, comercialEmail, commissionFixedAmount, isInitialSale, recurrenceSourceId, recurrenceScheduledDate, recurrenceEndDate, recurrenceOccurrenceCount } = transaction;
 
  const encodedDesc = this._encodeDescription(description, {
+  wioReceipt:transaction.wioReceipt,
   paymentMethod,
   paymentAccount,
   excludedFromLedger,
@@ -2006,6 +2013,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  const { paymentMethod, paymentAccount, excludedFromLedger, paidAt, firstAmount, nextAmount, clientId, stripePlanId, stripeCheckoutUrl, stripeCheckoutSessionId, stripeInvoiceId, stripeInstallmentIndex, stripeInstallmentCount, invoiceId, comercialId, comercialEmail, commissionFixedAmount, isInitialSale, recurrenceSourceId, recurrenceScheduledDate, recurrenceEndDate, recurrenceOccurrenceCount } = transaction;
 
  const encodedDesc = this._encodeDescription(description, {
+  wioReceipt:transaction.wioReceipt,
   paymentMethod,
   paymentAccount,
   excludedFromLedger,

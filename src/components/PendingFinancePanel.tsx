@@ -1,3 +1,5 @@
+import WioReceiptFields from './WioReceiptFields';
+import {type ReceiptDraft} from '../utils/wioReceipt';
 import { useState } from 'react';
 import type { FinanceTransaction } from '../types';
 import type { PendingFinanceItem } from '../utils/pendingFinance';
@@ -11,8 +13,9 @@ export default function PendingFinancePanel({ items, month, onMonthChange, regis
  registering: Set<string>;
  onEdit?: (item: PendingFinanceItem) => void;
  onRemove?: (item: PendingFinanceItem) => void;
- onRegister: (item: PendingFinanceItem, method: PaymentMethod, account?: FinanceTransaction['paymentAccount']) => void;
+ onRegister: (item: PendingFinanceItem, method: PaymentMethod, account?: FinanceTransaction['paymentAccount'], draft?:ReceiptDraft) => void;
 }) {
+ const [drafts,setDrafts]=useState<Record<string,ReceiptDraft>>({});
  const [methods, setMethods] = useState<Record<string, PaymentMethod>>({});
  const [accounts, setAccounts] = useState<Record<string, string>>({});
  return <section className="space-y-4 p-5" aria-label="Transacciones pendientes del mes">
@@ -35,7 +38,7 @@ export default function PendingFinancePanel({ items, month, onMonthChange, regis
       <div className="min-w-0"><h4 className="break-words text-sm font-bold text-white">{tx.description}</h4>
        <p className="mt-1 text-xs text-slate-400">{tx.date.slice(0, 10).split('-').reverse().join('/')} · {tx.type === 'income' ? 'Por cobrar' : 'Por pagar'}{item.source || tx.recurrenceSourceId ? ' · Cuota recurrente' : ''}</p>
       </div>
-      <strong className={`shrink-0 text-sm ${tx.type === 'income' ? 'text-emerald-300' : 'text-rose-300'}`}>{tx.type === 'income' ? '+' : '−'}{tx.amount.toLocaleString('es-ES', { minimumFractionDigits: 2 })} €</strong>
+      <strong className={`shrink-0 text-sm ${tx.type === 'income' ? 'text-emerald-300' : 'text-rose-300'}`}>{tx.type === 'income' ? '+' : '−'}{tx.amount.toLocaleString('es-ES', { minimumFractionDigits: 2 })} {tx.currency||'EUR'}</strong>
      </div>
      {(onEdit || onRemove) && <div className="flex gap-3 text-xs">
       {onEdit && <button type="button" disabled={busy} onClick={() => onEdit(item)}>Editar importe de esta cuota</button>}
@@ -52,8 +55,9 @@ export default function PendingFinancePanel({ items, month, onMonthChange, regis
         <option value="wio_uae">Wio Emiratos</option>
        </select>
       </label>}
-      <button type="button" disabled={busy || !method} onClick={() => method && onRegister(item, method, method === 'cash' ? undefined : account as FinanceTransaction['paymentAccount'] || undefined)} className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">{registering.has(item.id) ? 'Registrando…' : 'Registrar'}</button>
+      <button type="button" disabled={busy || !method} onClick={() => method && onRegister(item, method, method === 'cash' ? undefined : account as FinanceTransaction['paymentAccount'] || undefined,drafts[item.id])} className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">{registering.has(item.id) ? 'Registrando…' : 'Registrar'}</button>
      </div>
+     {tx.type==='income'&&method&&method!=='cash'&&<WioReceiptFields amount={tx.amount} currency={tx.currency} draft={drafts[item.id]||{}} set={d=>setDrafts(prev=>({...prev,[item.id]:d}))}/>}
     </article>;
    })}
   </div>

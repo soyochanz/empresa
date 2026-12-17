@@ -1,3 +1,8 @@
+import {WioButton} from './WioReceiptFields';
+import {manualBank,withReceipt} from '../utils/wioReceipt';
+import {ledgerWithFees,receiptDraft,receiptFor,feeAED} from '../utils/wioReceipt';
+import WioReceiptFields from './WioReceiptFields';
+import {settleWio,type ReceiptDraft} from '../utils/wioReceipt';
 import ExpenseClientField from './ExpenseClientField';
 import ForecastCalendar from './ForecastCalendar';
 import {forecastAED,formatAED,totalAED} from '../utils/forecastAED';
@@ -840,7 +845,10 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  // Transactions local state
  const {rates:exchangeRates,error:exchangeError}=useExchangeRates();
  const [reportCurrency,setReportCurrency]=useState('AED');
- const euroValue=(item:{amount:number;currency?:string})=>convertCurrency(item.amount,(item.currency||'EUR').toUpperCase(),'EUR',exchangeRates)??NaN;
+ const euroValue=(item:{amount:number;currency?:string})=>{
+  const r=receiptFor(item as FinanceTransaction);
+  return convertCurrency(r?.state==='received'?r.gross:item.amount,r?.state==='received'?'AED':(item.currency||'EUR').toUpperCase(),'EUR',exchangeRates)??NaN;
+ };
  const reportMoney=(amount:number)=>{const value=convertCurrency(amount,'EUR',reportCurrency,exchangeRates);return value===null||!Number.isFinite(value)?'Cambio no disponible':new Intl.NumberFormat('es-ES',{style:'currency',currency:reportCurrency}).format(value);};
  const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
 
@@ -1079,6 +1087,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  const [txDescription, setTxDescription] = useState('');
  const [txIsRecurring, setTxIsRecurring] = useState(false);
  const [txPeriod, setTxPeriod] = useState<'weekly' | 'monthly' | 'quarterly' | 'yearly'>('monthly');
+ const [wioDraft,setWioDraft]=useState<ReceiptDraft>({});
  const [txStatus, setTxStatus] = useState<'paid' | 'pending'>('paid');
  const [txAssignment,setTxAssignment]=useState<Partial<FinanceTransaction>>({});
  const [expenseClient,setExpenseClient]=useState('');
@@ -1261,7 +1270,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   const source = sourceOverride ?? exportSource;
   const type = sourceOverride ? 'all' : exportType;
   const period = sourceOverride ? 'all' : exportPeriod;
-  const exportTransactions = transactions
+  const exportTransactions = ledgerWithFees(transactions)
    .filter(transaction => type === 'all' || transaction.type === type)
    .filter(transaction => matchesExportSource(transaction, source))
    .filter(transaction => {
@@ -1287,7 +1296,9 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      : source === 'cash' ? 'Desde la base del 30/08/2026 · 15:05 (España peninsular)' : 'Todo el histórico';
 
    for (let index=0;index<exportTransactions.length;index++) {
-    const original=exportTransactions[index];const converted=euroValue(original);
+    const original={...exportTransactions[index]};const converted=euroValue(original);
+    const receipt=receiptFor(original);
+    if(receipt)original.description+=receipt.state==='transit'?' · En tránsito':' · Wio '+receipt.date+' · Bruto '+receipt.gross+' AED · Neto '+receipt.net+' AED'+(receipt.estimated?' · Cambio estimado':'');
     if(!Number.isFinite(converted))throw new Error('No se puede exportar un total sin el tipo de cambio. Inténtalo cuando esté disponible.');
     exportTransactions[index]={...original,amount:converted,currency:'EUR',description:(original.currency&&original.currency!=='EUR')?`${original.description} · Original ${original.amount} ${original.currency}; cambio orientativo ${exchangeRates?.date.slice(0,10)}`:original.description};
    }
@@ -1609,7 +1620,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  const nonRecurringTransactions = transactions.filter(transaction => !transaction.isRecurring && !transaction.excludedFromLedger).map(t=>stripeLedgerState(t,stripeIndex));
  // La bitácora solo anticipa cuotas divididas. Los cobros recurrentes viven
  // en Recurrencias/Previsión hasta que Stripe confirma el cobro o el fallo.
- const ledgerTransactions = nonRecurringTransactions.filter(transaction =>
+ const ledgerTransactions = ledgerWithFees(nonRecurringTransactions).filter(transaction =>
   transaction.status !== 'pending' || transaction.stripeProcessing || Boolean(getTransactionInstallment(transaction))
  );
 
@@ -1944,6 +1955,8 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  };
 
  try {
+  payload.wioReceipt=payload.type==='income'&&!payload.isRecurring&&payload.status==='paid'&&payload.paymentAccount==='wio_uae'&&(payload.paymentMethod==='card'||payload.paymentMethod==='transfer')&&!payload.stripeInvoiceId&&!payload.stripeCheckoutSessionId&&!isInternalBalanceTransfer(payload)
+   ?settleWio(wioDraft,payload.amount,payload.currency||'EUR'):undefined;
   if (isEditingTx && editingTxId) {
    await db.updateFinanceTransaction(payload);
    const updatedTransactions = transactions.map(t => t.id === editingTxId ? payload : t);
@@ -1986,6 +1999,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  setEditingTxId(tx.id);
  setExpenseClient(tx.type==='expense'?tx.clientId||'':'');setTxType(tx.type);
  setTxCategory(tx.category);
+ setWioDraft(receiptDraft(receiptFor(tx)));
  setTxAmount(tx.amount.toString());
  setInvCurrency(tx.currency||'EUR');
  setTxDate(tx.date);
@@ -2033,7 +2047,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  setEditingTxId(null);
  setTxType('income');
  setTxCategory('Desarrollo');
- setTxAmount('');
+ setWioDraft({});setTxAmount('');
  setInvCurrency('AED');
  setTxDate(toFinanceDateKey(new Date()));
  setTxDescription('');
@@ -2128,7 +2142,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
 
  const handleToggleTransactionStatus = async (tx: FinanceTransaction) => {
  const nextStatus = tx.status === 'paid' ? 'pending' : 'paid';
- const updatedTx: FinanceTransaction = { ...tx, status: nextStatus };
+ const updatedTx: FinanceTransaction = { ...tx, status: nextStatus, wioReceipt:nextStatus==='paid'?tx.wioReceipt:undefined };
 
  try {
   await db.updateFinanceTransaction(updatedTx);
@@ -2529,6 +2543,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   type: 'income',
   category: 'Facturado',
   amount: inv.total,
+  currency:inv.currency||'EUR',clientId:inv.clientId,paymentMethod:'transfer',paymentAccount:'wio_uae',wioReceipt:{state:'transit'},
   date: new Date().toISOString().split('T')[0],
   description: `Pago Factura Autogenerado: ${inv.id} - ${inv.clientName}`,
   isRecurring: false,
@@ -2594,7 +2609,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   if (txToUpdate) {
   const nextPending = !toggledItem.isPending; // Toggled state: if it was pending, it is now not pending (false)
   const updatedTx: FinanceTransaction = {
-   ...txToUpdate,
+   ...(manualBank(txToUpdate)&&!nextPending?withReceipt(txToUpdate,{state:'transit'}):txToUpdate),
    status: nextPending ? 'pending' : 'paid'
   };
 
@@ -2612,7 +2627,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   const mainPendingTx = transactions.find(t => t.invoiceId === inv.id && t.status === 'pending');
   if (mainPendingTx) {
   const updatedMainTx: FinanceTransaction = {
-   ...mainPendingTx,
+   ...(manualBank(mainPendingTx)?withReceipt(mainPendingTx,{state:'transit'}):mainPendingTx),
    status: 'paid'
   };
   try {
@@ -2683,7 +2698,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   const updatedTxs = transactions.map(t => {
   const isLinkedObj = t.invoiceId === inv.id || linkedTxIds.includes(t.id);
    if (isLinkedObj && t.status !== 'paid') {
-   return { ...t, status: 'paid' as const };
+   return { ...(manualBank(t)?withReceipt(t,{state:'transit'}):t), status: 'paid' as const };
   }
   return t;
   });
@@ -2706,6 +2721,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   type: 'income',
   category: 'Facturado',
   amount: inv.total,
+  currency:inv.currency||'EUR',clientId:inv.clientId,paymentMethod:'transfer',paymentAccount:'wio_uae',wioReceipt:{state:'transit'},
   date: new Date().toISOString().split('T')[0],
   description: `Pago Factura Autogenerado: ${inv.id} - ${inv.clientName}`,
   isRecurring: false,
@@ -2780,7 +2796,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   }
  };
 
- const handleRegisterPending = async (item: PendingFinanceItem, method: 'cash' | 'transfer' | 'card', account?: FinanceTransaction['paymentAccount']) => {
+ const handleRegisterPending = async (item: PendingFinanceItem, method: 'cash' | 'transfer' | 'card', account?: FinanceTransaction['paymentAccount'], draft:ReceiptDraft={}) => {
   if (pendingRegistrationInFlight.current.size > 0) return;
   // Re-resolve against current state so an already confirmed row cannot be submitted again.
   const current = getMonthlyPendingFinance(transactions, pendingMonth).find(candidate => candidate.id === item.id);
@@ -2788,7 +2804,9 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   pendingRegistrationInFlight.current.add(item.id);
   setRegisteringPending(new Set(pendingRegistrationInFlight.current));
   try {
-   const payment: FinanceTransaction = { ...current.transaction, status: 'paid', paidAt: new Date().toISOString(), paymentMethod: method, paymentAccount: account };
+   const payment: FinanceTransaction = { ...current.transaction,
+    wioReceipt:current.transaction.type==='income'&&account==='wio_uae'?settleWio(draft,current.transaction.amount,current.transaction.currency||'EUR'):undefined,
+    status: 'paid', paidAt: new Date().toISOString(), paymentMethod: method, paymentAccount: account };
    await db.registerPendingFinanceTransaction(payment, current.existing);
    const nextTransactions = [payment, ...transactions.filter(tx => tx.id !== payment.id)];
    setTransactions(prev => [payment, ...prev.filter(tx => tx.id !== payment.id)]);
@@ -3979,7 +3997,11 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
        </div>
        </td>
        <td className="p-3 align-middle">
-        <span className="finance-method">{t.paymentMethod === 'stripe' ? stripeMethodLabel(stripeDetailsFor(t)[0]?.method) : t.paymentMethod === 'cash' ? 'Efectivo' : t.paymentMethod === 'card' ? 'Tarjeta' : 'Transferencia'}</span>
+        {t.id.startsWith('wio_fee_')?<span>Comisión · Wio</span>:<span className="finance-method">{t.paymentMethod === 'stripe' ? stripeMethodLabel(stripeDetailsFor(t)[0]?.method) : t.paymentMethod === 'cash' ? 'Efectivo' : t.paymentMethod === 'card' ? 'Tarjeta' : 'Transferencia'}</span>}
+        {t.status==='paid'&&manualBank(t)&&!isInternalBalanceTransfer(t)&&!t.id.startsWith('wio_fee_')&&<WioButton tx={t} label={receiptFor(t)?.state==='received'?'Editar Wio':'Conciliar Wio'} save={async r=>{
+         const next=withReceipt(t,r);await db.updateFinanceTransaction(next);setTransactions(prev=>prev.map(x=>x.id===t.id?next:x));
+        }}/>}
+        {receiptFor(t)&&<small className="block">{t.wioReceipt?.state==='received'?('Wio · '+t.wioReceipt.net.toFixed(2)+' AED · Comisión '+feeAED(t.wioReceipt).toFixed(2)+' AED'):'En tránsito · Editar al recibir'}</small>}
        </td>
        <td className="p-3 text-left align-middle finance-category">
        <span className={`text-[8px] font-mono border px-2 py-0.5 rounded-md uppercase tracking-wider font-bold ${tagStyle}`}>
@@ -3997,7 +4019,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
        <td className="p-3 text-left align-middle">
        {t.stripeProcessing ? (<span className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-400/10 px-2.5 text-xs font-bold text-sky-500" title="Pago iniciado en Stripe; pendiente de confirmación. No cuenta como cobrado."><Clock className="h-3 w-3" />Iniciado</span>) : t.status === 'paid' ? (
        <button
-        onClick={() => handleToggleTransactionStatus(t)}
+        disabled={t.id.startsWith('wio_fee_')} onClick={() => handleToggleTransactionStatus(t)}
         className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.08] px-2.5 font-mono text-[8px] font-black uppercase tracking-wide text-emerald-300 transition hover:border-amber-400/20 hover:bg-amber-400/[0.07] hover:text-amber-300"
         title="Haga clic para revertir / desmarcar de Bitácora (cambiará a Pendiente)"
         >
@@ -4015,18 +4037,20 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
          <Clock className="h-3 w-3" />
          {t.type === 'income' ? 'Por cobrar' : 'Por pagar'}
         </span>
+        {manualBank(t)&&!isInternalBalanceTransfer(t)?<WioButton tx={t} label="Marcar cobrado" save={r=>handleToggleTransactionStatus(withReceipt(t,r))}/>:
         <button
-         onClick={() => handleToggleTransactionStatus(t)}
+         disabled={t.id.startsWith('wio_fee_')} onClick={() => handleToggleTransactionStatus(t)}
          className="inline-flex h-7 items-center gap-1 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.08] px-2.5 text-[8px] font-black uppercase tracking-wide text-emerald-300 transition hover:bg-emerald-400/[0.15]"
          title={t.type === 'income' ? 'Marcar como cobrado y sincronizar facturas/conceptos' : 'Marcar como pagado'}
         >
          <Check className="h-3 w-3" />
          <span>{t.type === 'income' ? 'Marcar cobrado' : 'Marcar pagado'}</span>
-        </button>
+        </button>}
         </div>
        )}
        </td>
        <td className="p-3 text-right align-middle">
+       {t.id.startsWith('wio_fee_')?<span className="text-xs">Se ajusta desde el cobro</span>:
        <div className="finance-action-cluster inline-flex items-center justify-end gap-1.5 rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.055] to-black/25 p-1.5 shadow-[inset_0_1px_rgba(255,255,255,.04),0_8px_24px_rgba(0,0,0,.18)]">
         {linkedInv ? (
         <button
@@ -4070,7 +4094,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
         >
         <Trash2 className="h-3.5 w-3.5" />
         </button>
-       </div>
+       </div>}
        </td>
       </tr>
       );
@@ -4698,7 +4722,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
        const date = new Date(today);
        date.setDate(today.getDate() - (11 - index));
        const key = getFinanceDateKey(date.toISOString());
-       const dayTransactions = transactions.filter(transaction => !transaction.isRecurring && !transaction.excludedFromLedger && transaction.status !== 'failed' && getFinanceDateKey(transaction.date) === key);
+       const dayTransactions = ledgerWithFees(transactions).filter(transaction => !transaction.isRecurring && !transaction.excludedFromLedger && transaction.status !== 'failed' && getFinanceDateKey(transaction.date) === key);
        return {
         key,
         date,
@@ -5509,7 +5533,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      min="0"
      placeholder="0.00"
      value={txAmount}
-     onChange={(e) => setTxAmount(e.target.value)}
+     onChange={(e) => {setWioDraft({});setTxAmount(e.target.value)}}
      required
      className="w-full bg-slate-950 border border-white/10 rounded-xl py-2 pl-12 pr-4 text-xs text-white focus:outline-none focus:ring-1 focus:ring-emerald-500 text-left font-mono"
      />
@@ -5651,6 +5675,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      </div>
     )}
 
+    {txType==='income'&&!txIsRecurring&&txStatus==='paid'&&(txPaymentMethod==='transfer'||txPaymentMethod==='card')&&(!txPaymentAccount||txPaymentAccount==='wio_uae')&&!transactions.some(t=>t.id===editingTxId&&(t.stripeCheckoutSessionId||t.stripeInvoiceId||isInternalBalanceTransfer(t)))&&<WioReceiptFields draft={wioDraft} set={setWioDraft} amount={Math.abs(Number(txAmount))} currency={invCurrency}/>}
     {txType==='expense'?<ExpenseClientField contacts={contacts} value={expenseClient} onChange={setExpenseClient}/>:
     <div className="space-y-1">
     <label className="text-[10px] uppercase font-mono text-slate-400 font-semibold block">Vincular a Factura (Opcional)</label>
