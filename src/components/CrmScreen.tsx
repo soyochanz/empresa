@@ -1,4 +1,5 @@
-import {canChangeMethod, methodTarget} from "../utils/methodTarget";
+import ClientServices from './ClientServices';
+import {canChangeMethod, methodTarget, storedRecurrences} from "../utils/methodTarget";
 import {ScheduleMethod, ClientMethod, CheckoutChoice, initialChoice} from './ClientMethods';
 import FutureInstallmentsEditor from './FutureInstallmentsEditor';
 import {recurrenceAmount} from '../utils/futureInstallments';
@@ -4059,6 +4060,7 @@ React.useEffect(() => {
      );
     })()}
 
+    {selectedContact.status==='Client'&&<ClientServices key={selectedContact.id} client={selectedContact} save={async c=>{if(onUpdateContact)await onUpdateContact(c);else await db.updateContact(c)}}/>}
     {(selectedContact.stripeSubscriptionStatus === 'active' || selectedClientRecurringTransactions.length > 0 || collectionAgenda.plans.some(plan => plan.clientId === selectedContact.id)) && (() => {
      const isFinancedStripePlan = selectedClientTransactions.some(transaction =>
       Number(transaction.stripeInstallmentCount || 0) > 1 || /cuota\s*\d+\s*de\s*\d+/i.test(transaction.description)
@@ -4071,9 +4073,7 @@ React.useEffect(() => {
       recurrenceEndDate: (plan.cancelAt || plan.endsAt)?.slice(0, 10),
       nextInvoiceAmount: plan.nextInvoiceAmount, nextPaymentAt: plan.nextPaymentAt,
      }));
-     const storedServices = selectedClientRecurringTransactions.filter(tx => !livePlans.some(plan =>
-      tx.paymentMethod === 'stripe' && !!tx.stripePlanId && (tx.stripePlanId === plan.stripePlanId || tx.stripePlanId === plan.id)
-     ));
+     const storedServices=storedRecurrences(selectedClientRecurringTransactions,livePlans);
      const recurringServices: Array<Partial<FinanceTransaction> & { id: string; nextInvoiceAmount?: number; nextPaymentAt?: string | null }> = liveServices.length || storedServices.length
       ? [...liveServices, ...storedServices]
       : [{
@@ -4126,8 +4126,28 @@ React.useEffect(() => {
             <span className="block text-[6.5px] font-bold uppercase tracking-[.12em] text-slate-600">Fecha límite</span>
             <span className={`mt-0.5 block text-[8.5px] font-bold ${hasEnded ? 'text-rose-400' : recurrence.recurrenceEndDate ? 'text-amber-300' : 'text-emerald-300'}`}>{hasEnded ? `Finalizó · ${formatCrmRecurrenceDate(recurrence.recurrenceEndDate)}` : formatCrmRecurrenceDate(recurrence.recurrenceEndDate)}</span>
            </div>
+           <div className="col-span-full flex flex-wrap items-center gap-3">
+           {!hasEnded&&(()=>{
+            const refresh=async()=>{await fetchFinancials();collectionAgenda.refresh();};
+            if(livePlans.some(plan=>plan.id===recurrence.id))return <ClientMethod sub={recurrence.id} clientId={selectedContact.id}/>;
+            const due=dueClientCharges(selectedContact.id).find(p=>p.transactionId===recurrence.id&&canChangeMethod(p));
+            const current=clientPendingRecurrences.find(i=>i.source?.id===recurrence.id);
+            const row=transactions.find(t=>t.clientId===selectedContact.id&&t.type==='income'&&t.recurrenceSourceId===recurrence.id&&t.status==='pending');
+            return <div className="basis-full min-w-0">{due?<ScheduleMethod key={due.id} payment={due} rows={transactions} refresh={refresh}/>:row||current?<ClientMethod key={row?.id||current!.id} clientId={selectedContact.id} tx={row||current!.transaction} refresh={refresh} prepare={row?undefined:()=>db.insertFinanceTransaction({...current!.transaction,clientId:selectedContact.id,status:'pending'},current!.transaction.ownerUserId)}/>:null}</div>;
+           })()}
            {(livePlans.some(plan=>plan.id===recurrence.id) || recurrence.paymentMethod && recurrence.paymentMethod !== 'stripe') && <FutureInstallmentsEditor target={{source:livePlans.some(plan=>plan.id===recurrence.id)?'stripe':'manual',id:recurrence.id,clientId:selectedContact.id,name:recurrence.description || 'Servicio recurrente'}} onSaved={()=>{collectionAgenda.refresh();void db.getFinanceTransactions().then(setTransactions);void onRefreshFinance?.();}}/>}
-           {('paymentMethod' in recurrence) && ['cash', 'transfer'].includes(String(recurrence.paymentMethod)) && !hasEnded && <button type="button" onClick={() => retireClientRecurrence(recurrence as FinanceTransaction)} className="text-xs text-rose-400">Retirar recurrencia</button>}
+           {('paymentMethod' in recurrence) && ['cash', 'transfer','card'].includes(String(recurrence.paymentMethod)) && !hasEnded && <button type="button" onClick={() => retireClientRecurrence(recurrence as FinanceTransaction)} className="text-xs text-rose-400">Eliminar recurrencia</button>}
+           {recurrence.isRecurring && recurrence.paymentMethod!=='stripe' && !hasEnded && <button type="button" className="text-xs font-semibold" onClick={async()=>{
+            const name=prompt('Nombre del servicio',recurrence.description)?.trim();
+            if(!name||name===recurrence.description)return;
+            if(/[\[\]]/.test(name)||name.length>150)return alert('Usa hasta 150 caracteres sin corchetes.');
+            try{
+             const updated={...recurrence,description:name} as FinanceTransaction;
+             await db.updateFinanceTransaction(updated);
+             setTransactions(prev=>prev.map(t=>t.id===updated.id?updated:t));collectionAgenda.refresh();
+            }catch{alert('No se pudo editar el servicio.')}
+           }}>Editar servicio</button>}
+           </div>
           </div>
          );
         })}
@@ -4860,6 +4880,9 @@ React.useEffect(() => {
       {clientPendingRecurrences.filter(i=>!i.existing && !projectedMethods.some(p=>p.transactionId===i.source?.id && p.date===i.transaction.date)).map(({transaction:tx})=>
        <ClientMethod key={tx.id} clientId={selectedContact.id} tx={tx} prepare={()=>db.insertFinanceTransaction({...tx,clientId:selectedContact.id,status:'pending'},tx.ownerUserId)} refresh={refreshMethods}/>)}
      </section>
+     {transactions.some(t=>t.clientId===selectedContact.id&&t.type==='expense'&&!t.isRecurring)&&<details className="py-3 text-xs"><summary>Gastos asociados</summary>
+      {transactions.filter(t=>t.clientId===selectedContact.id&&t.type==='expense'&&!t.isRecurring).map(t=><p className="py-2" key={t.id}>{t.date} · {t.description} · {t.amount.toLocaleString('es-ES',{style:'currency',currency:t.currency||'EUR'})} · {t.status==='paid'?'Pagado':t.status}</p>)}
+     </details>}
      <ClientStripeActivity key={selectedContact.id} transactions={selectedClientTransactions} states={checkoutSessionState} overview={stripeOverview} loading={stripeOverviewLoading} error={stripeOverviewError} onRefresh={handleLoadStripeOverview} onInspect={inspectCheckoutSession} />
 
      {selectedClientRecurringTransactions.some(tx => tx.paymentMethod === 'cash' || tx.paymentMethod === 'transfer') && <div className="rounded-xl border border-amber-500/20">

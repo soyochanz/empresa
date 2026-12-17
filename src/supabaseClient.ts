@@ -1943,12 +1943,12 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
  },
 
  async insertFinanceTransaction(transaction: FinanceTransaction, userId?: string): Promise<void> {
- if(!transaction.currency&&transaction.clientId){
+ if(transaction.type==='income'&&!transaction.currency&&transaction.clientId){
   const client=(await this.getContacts()).find(c=>c.id===transaction.clientId);
   transaction={...transaction,currency:client?.currency||'EUR'};
  }
 
- if(transaction.clientId&&!transaction.comercialId&&!transaction.comercialEmail&&transaction.commissionAssigned!==false){
+ if(transaction.type==='income'&&transaction.clientId&&!transaction.comercialId&&!transaction.comercialEmail&&transaction.commissionAssigned!==false){
   const client=(await this.getContacts()).find(c=>c.id===transaction.clientId);
   transaction=assignClientCommercial(transaction,client);
  }

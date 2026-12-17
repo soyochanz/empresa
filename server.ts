@@ -1,3 +1,4 @@
+import {manualSubscription} from './api/manualSubscription';
 import {applyCard,setupLink,configureCheckout,assertReplaceable} from './api/crmCheckout';
 import {wioPayoutRow,UAE_STRIPE_ACCOUNT} from './api/stripePayoutLedger';
 import { registerCompanyFiscalProfile } from './api/companyFiscalProfile';
@@ -691,6 +692,22 @@ async function ensureFiniteSubscriptionSchedule(
   return { updated: true, cancelAt };
 }
 
+async function finishManualSubscription(meta:Stripe.Metadata|null|undefined){
+  if(meta?.checkoutOption!=='recurring'||!meta.manualSource||!meta.manualDue)return;
+  const {data:rows,error}=await supabaseAdmin.from('finance_transactions').select('id,description,isRecurring,status')
+    .in('id',[meta.manualSource,meta.pendingTxId]);
+  if(error)throw error;
+  const source=rows.find((r:any)=>r.id===meta.manualSource);
+  const cycle=rows.find((r:any)=>r.id===meta.pendingTxId);
+  if(!source?.isRecurring||!cycle||readTag(source.description,'CLIENT')!==meta.clientId||
+     readTag(cycle.description,'STRIPEPLAN')!==meta.stripePlanId||readTag(cycle.description,'RECUR_SOURCE')!==source.id||
+     readTag(cycle.description,'RECUR_DATE')!==meta.manualDue)throw Error('No se pudo verificar el servicio migrado.');
+  if(readTag(source.description,'RECUR_END')===meta.manualDue)return;
+  const description=writeTag(writeTag(source.description,'RECUR_END',meta.manualDue),'STRIPEPLAN',meta.stripePlanId);
+  const update=await supabaseAdmin.from('finance_transactions').update({description}).eq('id',source.id).eq('description',source.description).select('id');
+  if(update.error||!update.data?.length)throw Error('Reintentar el cierre de la recurrencia manual.');
+}
+
 async function markStripeInvoiceAsPaid(invoice: Stripe.Invoice): Promise<{ updated: boolean; reason?: string; txId?: string }> {
   const stripe = getStripe();
   const invoiceId = invoice.id;
@@ -703,6 +720,7 @@ async function markStripeInvoiceAsPaid(invoice: Stripe.Invoice): Promise<{ updat
   }
 
   const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+  if(invoice.status==='paid')await finishManualSubscription(subscription.metadata);
   if (isInstaremoveSubscription(subscription)) {
     const receipt = await buildInstaremoveReceipt(stripe, invoice, subscription, getStripePaidDate(invoice));
     if (!receipt) return { updated: false, reason: "invoice_not_paid" };
@@ -1161,6 +1179,7 @@ app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), async
         }),
         markStripeCheckoutSessionAsPaid(session),
       ]);
+      if(subscriptionId && session.payment_status==='paid')await finishManualSubscription(session.metadata);
       console.log("Processed Stripe checkout.session.completed webhook:", { subscriptionResult, paymentResult });
     }
 
@@ -1937,7 +1956,7 @@ app.post('/api/stripe/subscription-card',requireAdminAuth,async(req,res)=>{
 
 // A legacy transfer template can still reference an old Stripe checkout.
 async function verifyManualCycle(sourceId:string,clientId:string) {
-  const {data,error}=await supabaseAdmin.from('finance_transactions').select('description,isRecurring,type').eq('id',sourceId).single();
+  const {data,error}=await supabaseAdmin.from('finance_transactions').select('*').eq('id',sourceId).single();
   const d=data?.description||'';
   if(error||!clientId||!data?.isRecurring||data.type!=='income'||readTag(d,'CLIENT')!==clientId||readTag(d,'PM')==='stripe')
     throw Error('No se ha podido validar la cuota manual.');
@@ -1945,11 +1964,12 @@ async function verifyManualCycle(sourceId:string,clientId:string) {
   const plan=readTag(d,'STRIPEPLAN');
   if(readTag(d,'STRIPEINVOICE')||plan?.startsWith('sub_')||(!sessionId && readTag(d,'STRIPEURL')))
     throw Error('Comprueba la vinculación con Stripe antes de cambiar esta cuota.');
-  if(!sessionId)return;
-  const session=await getStripe().checkout.sessions.retrieve(sessionId,{expand:['subscription']});
-  if(session.status==='expired')return;
+  if(!sessionId)return data;
+  const owner=await stripeAccounts().owner('checkout.sessions',sessionId);
+  const session=await owner.client.checkout.sessions.retrieve(sessionId,{expand:['subscription']});
+  if(session.status==='expired')return data;
   const sub=session.subscription;
-  if(session.status==='complete' && typeof sub==='object' && sub && ['canceled','incomplete_expired'].includes(sub.status))return;
+  if(session.status==='complete' && typeof sub==='object' && sub && ['canceled','incomplete_expired'].includes(sub.status))return data;
   throw Error('Existe un cobro de Stripe vinculado. Revisa el plan para evitar duplicados.');
 }
 app.post('/api/stripe/check-manual-cycle',requireAdminAuth,async(req,res)=>{
@@ -1972,15 +1992,27 @@ app.post('/api/stripe/pending-method',requireAdminAuth,async(req,res)=>{
        Number(readTag(d,'STRIPECNT')||1)>1 || (!oldId && (readTag(d,'STRIPEURL') || readTag(d,'PM')==='stripe')))
       return res.status(409).json({error:'Actualiza la ficha. Solo se admiten cobros individuales pendientes sin factura activa de Stripe.'});
     const sourceId=readTag(d,'RECUR_SOURCE');
-    if(sourceId && txId.startsWith(sourceId+'__rec__')){
-      if(option==='monthly')throw Error('Elige un pago único para esta cuota.');
-      await verifyManualCycle(sourceId,clientId);
+    const recurring=option==='recurring' && method==='stripe';
+    const due=readTag(d,'RECUR_DATE')||'';
+    if(recurring && (!sourceId || txId!==sourceId+'__rec__'+due.replaceAll('-','') || tx.date.slice(0,10)!==due))
+      throw Error('Actualiza la cuota del servicio.');
+    if(sourceId && option==='monthly' && method==='stripe')throw Error('Selecciona Stripe recurrente para este servicio.');
+    const source=sourceId ? await verifyManualCycle(sourceId,clientId) : null;
+    if(recurring){
+      if((readTag(source.description,'CURRENCY')||'EUR').toLowerCase()!==code)throw Error('La divisa del servicio ha cambiado.');
+      const {data:others,error:err}=await supabaseAdmin.from('finance_transactions').select('id,description,date,status')
+        .like('description','%[RECUR_SOURCE:'+sourceId+']%').neq('id',txId);
+      if(err||others.some((x:any)=>readTag(x.description,'RECUR_SOURCE')===sourceId && (x.date>=due||x.status==='pending')))
+        throw Error('Revisa las demás cuotas de este servicio antes de activar Stripe.');
     }
     const {data:contact,error:contactError}=await supabaseAdmin.from('contacts').select('name,email').eq('id',clientId).single();
     if(contactError || !contact) return res.sendStatus(404);
     const stripe=oldId ? (await stripeAccounts().owner('checkout.sessions',oldId)).client : stripeAccounts().primary.client;
     const old=oldId ? await stripe.checkout.sessions.retrieve(oldId,{expand:['payment_intent']}) : null;
-    if(old) assertReplaceable(old,clientId,txId,cents,code);
+    if(old?.mode==='subscription' && old.metadata?.checkoutOption==='recurring' && old.metadata.manualSource===sourceId && old.metadata.pendingTxId===txId && old.metadata.clientId===clientId){
+      if(old.status==='open' && recurring && old.amount_total===cents && old.currency===code && old.url)return res.json({url:old.url});
+      if(old.status!=='expired')throw Error('Ya hay una suscripción o un enlace de alta abierto. Comprueba Stripe.');
+    }else if(old) assertReplaceable(old,clientId,txId,cents,code);
     const {data:links,error:lookupError}=await supabaseAdmin.from('stripe_short_links').select('slug,stripe_checkout_session_id').eq('pending_tx_id',txId);
     if(lookupError) throw lookupError;
     const current=links.find(l=>l.stripe_checkout_session_id===oldId);
@@ -1992,7 +2024,7 @@ app.post('/api/stripe/pending-method',requireAdminAuth,async(req,res)=>{
     const origin=getAppUrl(req);
     const url=origin+'/p/'+slug;
     const concept=old?.metadata?.concept || d.split(' [')[0].slice(0,180);
-    const plan=readTag(d,'STRIPEPLAN') || '';
+    const plan=recurring ? (readTag(source.description,'STRIPEPLAN')||'plan_'+sourceId) : readTag(d,'STRIPEPLAN') || '';
     let description=writeTag(d.replace(/\s*\[(STRIPEURL|STRIPESESSION|PACC):[^\]]+\]/g,''),'PM',method);
     if(method!=='stripe') description=description.replace(/\s*\[(STRIPEPLAN|STRIPECNT|STRIPEIDX):[^\]]+\]/g,'');
     let replacement:Stripe.Checkout.Session | undefined;
@@ -2007,7 +2039,10 @@ app.post('/api/stripe/pending-method',requireAdminAuth,async(req,res)=>{
         cancel_url:old?.cancel_url||origin,metadata:{...old?.metadata,clientId,pendingTxId:txId,concept,stripePlanId:plan,interval:'once',checkoutOption:'once'},
         line_items:[{quantity:1,price_data:{currency:code,unit_amount:cents,product_data:{name:concept}}}]
       };
-      configureCheckout(config,option,monthly);
+      if(recurring){
+        manualSubscription(config,source,due,new Date(Date.now()+14400000).toISOString().slice(0,10),plan);
+        description=writeTag(description,'STRIPEPLAN',plan);
+      }else configureCheckout(config,option,monthly);
       replacement=await stripe.checkout.sessions.create(config);
       if(!replacement.url) throw Error('Stripe no devolvió enlace.');
       linkData={slug,url:replacement.url,session:replacement.id,client:clientId,plan,concept,previous:current?oldId:null};

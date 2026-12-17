@@ -12,6 +12,7 @@ function canRenewCheckout(tx: FinanceTransaction) {
 export function buildPaymentSchedule(transactions:FinanceTransaction[],plans:PaymentPlan[],contacts:ClientContact[],today=new Date(),direction:'income'|'expense'='income'):ScheduledPayment[]{
  const now=toFinanceDateKey(today);const end=new Date(today.getFullYear(),today.getMonth()+12,0,12);const endKey=toFinanceDateKey(end);const result:ScheduledPayment[]=[];
  for(const source of transactions.filter(t=>t.type===direction&&t.isRecurring&&t.paymentMethod!=='stripe')){
+  if(direction==='income'&&source.stripePlanId&&plans.some(p=>p.clientId===source.clientId&&(p.id===source.stripePlanId||p.stripePlanId===source.stripePlanId)))continue;
   const anchor=new Date(`${source.date.slice(0,10)}T12:00:00`);if(!Number.isFinite(anchor.getTime()))continue;
   for(let i=0;i<10000;i++){
    const date=getFinanceRecurrenceDate(anchor,source.recurrencePeriod,i);const key=toFinanceDateKey(date);
@@ -130,5 +131,11 @@ export function paymentsForMonth(rows:ScheduledPayment[],month:string,today=new 
 }
 export function buildExpenseMaster(transactions:FinanceTransaction[],contacts:ClientContact[],excluded:string[]=[],today=new Date()){
  const rows=buildPaymentMaster(buildPaymentSchedule(transactions,[],contacts,today,'expense'),buildMonthlyPaymentActivity(transactions,[],contacts,[],today,true,'expense'),excluded);
- return rows.map(p=>({...p,customer:p.customer==='Sin cliente vinculado'||p.customer==='Cliente'?(transactions.find(t=>t.id===p.transactionId)?.category||'Proveedor'):p.customer}));
+ const byId=new Map(transactions.map(t=>[t.id,t]));
+ return rows.map(p=>{
+  const tx=byId.get(p.transactionId||'');
+  const client=contacts.find(c=>c.id===tx?.clientId);
+  const name=client?.company||client?.name;
+  return {...p,customer:tx?.category||'Proveedor',description:name&&!p.description.includes(name)?p.description+' · '+name:p.description};
+ });
 }

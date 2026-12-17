@@ -1,3 +1,4 @@
+import ExpenseClientField from './ExpenseClientField';
 import ForecastCalendar from './ForecastCalendar';
 import {forecastAED,formatAED,totalAED} from '../utils/forecastAED';
 import Payroll from './Payroll';
@@ -1080,6 +1081,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  const [txPeriod, setTxPeriod] = useState<'weekly' | 'monthly' | 'quarterly' | 'yearly'>('monthly');
  const [txStatus, setTxStatus] = useState<'paid' | 'pending'>('paid');
  const [txAssignment,setTxAssignment]=useState<Partial<FinanceTransaction>>({});
+ const [expenseClient,setExpenseClient]=useState('');
  const [txInvoiceId, setTxInvoiceId] = useState<string>('');
  const [txPaymentMethod, setTxPaymentMethod] = useState<'cash' | 'transfer' | 'card' | undefined>(undefined);
  const [txPaymentAccount, setTxPaymentAccount] = useState<FinanceTransaction['paymentAccount']>(undefined);
@@ -1910,7 +1912,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  }
 
  const existingTransaction = isEditingTx && editingTxId ? transactions.find(transaction => transaction.id === editingTxId) : undefined;
- const selectedTransactionInvoice = txInvoiceId ? invoices.find(invoice => invoice.id === txInvoiceId) : undefined;
+ const selectedTransactionInvoice = txType==='income' && txInvoiceId ? invoices.find(invoice => invoice.id === txInvoiceId) : undefined;
  const selectedInvoiceIsInitialSale = selectedTransactionInvoice
   ? (selectedTransactionInvoice.isInitialSale ?? Boolean(selectedTransactionInvoice.comercialId || selectedTransactionInvoice.comercialEmail))
   : existingTransaction?.isInitialSale;
@@ -1930,7 +1932,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   recurrenceOccurrenceCount: txIsRecurring && txRecurrenceCount ? Number(txRecurrenceCount) : undefined,
   status: txIsRecurring && !isEditingTx && (txPaymentMethod === 'cash' || txPaymentMethod === 'transfer') ? 'pending' : txStatus,
   invoiceId: txInvoiceId || undefined,
-  clientId:selectedTransactionInvoice?.clientId||existingTransaction?.clientId,
+  clientId:txType==='expense'?expenseClient||undefined:selectedTransactionInvoice?.clientId||(existingTransaction?.type==='income'?existingTransaction.clientId:undefined),
   paymentMethod: txPaymentMethod,
   paymentAccount: txPaymentMethod==='cash'||txPaymentMethod==='stripe'?undefined:(txPaymentAccount||'wio_uae'),
   firstAmount: txIsRecurring && txFirstAmount ? Math.abs(Number(txFirstAmount)) : undefined,
@@ -1938,7 +1940,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   comercialId: selectedTransactionInvoice?.comercialId || existingTransaction?.comercialId,
   comercialEmail: selectedTransactionInvoice?.comercialEmail || existingTransaction?.comercialEmail,
   isInitialSale: selectedInvoiceIsInitialSale,
-  ...txAssignment,
+  ...(txType==='income'?txAssignment:{commissionAssigned:false,comercialId:undefined,comercialEmail:undefined,isInitialSale:false}),
  };
 
  try {
@@ -1982,7 +1984,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  const handleEditTx = (tx: FinanceTransaction) => {
  setIsEditingTx(true);
  setEditingTxId(tx.id);
- setTxType(tx.type);
+ setExpenseClient(tx.type==='expense'?tx.clientId||'':'');setTxType(tx.type);
  setTxCategory(tx.category);
  setTxAmount(tx.amount.toString());
  setInvCurrency(tx.currency||'EUR');
@@ -2038,7 +2040,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  setTxIsRecurring(false);
  setTxPeriod('monthly');
  setTxStatus('paid');
- setTxInvoiceId('');
+ setExpenseClient('');setTxInvoiceId('');
  setTxPaymentMethod(undefined);
  setTxPaymentAccount(undefined);
  setTxFirstAmount('');
@@ -5482,7 +5484,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      </button>
      <button
      type="button"
-     onClick={() => setTxType('expense')}
+     onClick={() => {setTxInvoiceId('');setTxType('expense')}}
      className={`py-2 text-xs font-bold rounded-xl border transition cursor-pointer ${
       txType === 'expense' ?
       'bg-rose-500/10 border-rose-500/30 text-rose-400'
@@ -5649,7 +5651,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      </div>
     )}
 
-    {/* Vincular a Factura */}
+    {txType==='expense'?<ExpenseClientField contacts={contacts} value={expenseClient} onChange={setExpenseClient}/>:
     <div className="space-y-1">
     <label className="text-[10px] uppercase font-mono text-slate-400 font-semibold block">Vincular a Factura (Opcional)</label>
     <select
@@ -5664,7 +5666,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      </option>
      ))}
     </select>
-    </div>
+    </div>}
 
     {/* Recurrence Switcher */}
     <div className="bg-white/[0.01] border border-white/5 p-3 rounded-2xl space-y-2 mt-2">
@@ -5692,7 +5694,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      </button>
     </div>
 
-    <CommercialAssignment value={txAssignment} onChange={setTxAssignment}/>
+    {txType==='income'&&<CommercialAssignment value={txAssignment} onChange={setTxAssignment}/>}
     {txIsRecurring && (
      <div className="pt-2 animate-fade-in space-y-3 block">
      <div className="block">

@@ -25,3 +25,12 @@ export function methodTarget(p:ScheduledPayment, rows:FinanceTransaction[]) {
     tx.amount!==p.amount||(tx.currency||'EUR')!==p.currency)return;
  return {tx,create};
 }
+
+// A converted checkout and its original template can carry the same plan ID.
+export function storedRecurrences(selectedClientRecurringTransactions:FinanceTransaction[],livePlans:{id:string;stripePlanId?:string|null}[]){
+ return selectedClientRecurringTransactions.filter(tx =>
+      !livePlans.some(plan=>tx.stripePlanId && (tx.stripePlanId===plan.stripePlanId||tx.stripePlanId===plan.id)) &&
+      !(tx.paymentMethod==='stripe' && tx.stripePlanId && selectedClientRecurringTransactions.some(other=>
+       other.paymentMethod!=='stripe' && other.stripePlanId===tx.stripePlanId && other.clientId===tx.clientId))
+     );
+}

@@ -1,3 +1,4 @@
+import {CreditCard as MethodIcon} from 'lucide-react';
 import {db,invalidateSharedPipelineCache} from '../supabaseClient';
 import {methodTarget} from '../utils/methodTarget';
 import type {ScheduledPayment} from '../utils/paymentSchedule';
@@ -14,8 +15,10 @@ export function CheckoutChoice({value,set,currency,singleCycle}:{singleCycle?:bo
  <select className={field} value={value.checkoutOption} onChange={e=>set({...value,checkoutOption:e.target.value})}>
  <option value="once">Pago único</option>
  <option value="save">Pago único y guardar tarjeta</option>
+ {singleCycle && <option value="recurring">Stripe recurrente · suscripción</option>}
  {!singleCycle && <option value="monthly">Pago inicial y suscripción mensual</option>}
  </select></label>
+ {value.checkoutOption==='recurring' && <p>El cliente paga esta cuota al aceptar el enlace. Stripe renovará el mismo importe con la frecuencia del servicio desde ese día. La previsión manual termina al confirmar el pago.</p>}
  {value.checkoutOption==='save' && <p>Para pagar con este enlace, el cliente debe marcar la casilla que autoriza guardar su tarjeta en Stripe. Los cargos futuros requieren un acuerdo aparte.</p>}
  {value.checkoutOption==='monthly' && <label className="grid gap-1">Cuota mensual en {currency} · comienza en 30 días y se renueva hasta cancelar
  <input required className={field} type="number" min="0.01" max="1000000" step="0.01" value={value.monthly} onChange={e=>set({...value,monthly:e.target.value})}/></label>}
@@ -33,7 +36,7 @@ export function ClientMethod({check,expanded,clientId,tx,sub,prepare,refresh}:Pr
  async function verify(){
   if(!check || busy)return;
   setVerification('Comprobando cuota…');
-  try{await check();setVerification('Cuota verificada. Solo cambia este vencimiento.');}
+  try{await check();setVerification('Cuota verificada. Elige pago único o suscripción.');}
   catch(e:any){setVerification(e.message);}
  }
  async function submit(){
@@ -57,7 +60,7 @@ export function ClientMethod({check,expanded,clientId,tx,sub,prepare,refresh}:Pr
   finally{wait(false);}
  }
  return <details onToggle={e=>{if(e.currentTarget.open)void verify()}} open={expanded} className="rounded-xl border border-indigo-400/25 p-3 text-xs">
- <summary className="cursor-pointer font-semibold">{sub?'Cambiar tarjeta de la suscripción · '+sub.slice(-6):<><span className="inline-block rounded-lg bg-indigo-600 px-3 py-2 text-white">Cambiar método</span> {tx?.description} · {tx?.date} · {Number(tx?.amount).toLocaleString('es-ES',{style:'currency',currency})}</>}</summary>
+ <summary className="flex flex-wrap items-center gap-2 cursor-pointer font-semibold list-none">{sub?'Cambiar tarjeta de la suscripción · '+sub.slice(-6):<><span className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-3 py-2" style={{color:"white"}}><MethodIcon size={16}/>Cambiar método</span> {tx?.description} · {tx?.date} · {Number(tx?.amount).toLocaleString('es-ES',{style:'currency',currency})}</>}</summary>
  <div className="mt-3 grid gap-3">
  {verification && <p role="status">{verification}</p>}
  {sub?<p>El enlace no cobra ni cambia la cuota. Stripe puede reintentar facturas pendientes.</p>:<>
@@ -68,7 +71,7 @@ export function ClientMethod({check,expanded,clientId,tx,sub,prepare,refresh}:Pr
  {method==='stripe' && <CheckoutChoice singleCycle={!!tx?.recurrenceSourceId} value={choice} set={v=>{set(v);show({text:'',url:''})}} currency={currency}/>}
  {tx?.stripeCheckoutSessionId && <p>Si cambias la modalidad se cerrará la sesión anterior de Stripe.</p>}
  </>}
- <button disabled={busy} type="button" onClick={submit} className="rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white">{busy?'Comprobando…':sub?'Generar enlace de cambio de tarjeta':method==='stripe'?'Generar enlace Stripe':'Guardar sin marcar como pagado'}</button>
+ <button disabled={busy} type="button" onClick={submit} className="rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white">{busy?'Comprobando…':sub?'Generar enlace de cambio de tarjeta':method==='stripe'?(choice.checkoutOption==='recurring'?'Generar enlace de suscripción':'Generar enlace Stripe'):'Guardar sin marcar como pagado'}</button>
  <span role="status">{result.text}</span>
  {result.url && <div className="flex gap-2"><input aria-label="Enlace generado" className={field+' min-w-0 flex-1'} readOnly value={result.url} onFocus={e=>e.target.select()}/><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(result.url);show({...result,text:'Copiado'})}catch{show({...result,text:'Selecciona el enlace para copiarlo'})}}}>Copiar</button></div>}
  </div></details>
