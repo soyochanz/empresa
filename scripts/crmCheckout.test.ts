@@ -5,7 +5,11 @@ const base=():any=>({mode:'payment',metadata:{pendingTxId:'x'},line_items:[{quan
 test('pago único intacto y guardado con consentimiento',()=>{
  const c=base();configureCheckout(c);assert.deepEqual(c,base());
  configureCheckout(c,'save');assert.equal(c.mode,'payment');assert.equal(c.customer_creation,'always');
- assert.equal(c.custom_fields[0].optional,false);assert.equal(c.payment_intent_data.setup_future_usage,'off_session');
+ assert.equal(c.custom_fields,undefined);
+ assert.equal(c.consent_collection.terms_of_service,'required');
+ assert.match(c.custom_text.terms_of_service_acceptance.message,/guardar mi tarjeta en Stripe/);
+ assert.match(c.custom_text.submit.message,/sin suscripción/);
+ assert.equal(c.payment_intent_data.setup_future_usage,'off_session');
  assert.equal(c.line_items.length,1);assert.equal(c.subscription_data,undefined);
 });
 test('mensualidad independiente y sin cargo recurrente hoy',()=>{

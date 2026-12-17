@@ -1971,7 +1971,8 @@ app.post('/api/stripe/pending-method',requireAdminAuth,async(req,res)=>{
     let replacement:Stripe.Checkout.Session | undefined;
     let linkData=null;
     if(method==='stripe'){
-      if(old?.status==='open' && (old.metadata?.checkoutOption||'once')===option && option!=='monthly' && current)
+      if(old?.status==='open' && (old.metadata?.checkoutOption||'once')===option && option!=='monthly' && current
+        && (option!=='save' || old.consent_collection?.terms_of_service==='required' && old.custom_text?.terms_of_service_acceptance?.message?.includes('guardar mi tarjeta')))
         return res.json({url});
       const config:Stripe.Checkout.SessionCreateParams={
         mode:'payment',customer_email:old?.customer_email||contact.email||undefined,

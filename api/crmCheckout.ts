@@ -10,12 +10,11 @@ export function configureCheckout(config: Stripe.Checkout.SessionCreateParams, o
   if (option === 'save') {
     if (!config.customer) config.customer_creation = 'always';
     config.payment_intent_data = {setup_future_usage:'off_session'};
-    config.custom_fields = [{
-      key:'savecard', type:'dropdown', optional:false,
-      label:{type:'custom',custom:'Guardar tarjeta en Stripe para futuros pagos acordados'},
-      dropdown:{options:[{label:'Sí, autorizo guardar mi tarjeta',value:'yes'}]}
-    }];
-    config.custom_text = {submit:{message:'Pago único. Guardar tu tarjeta no activa una suscripción. Solo se harán nuevos cargos tras acordar contigo importe, frecuencia y cancelación. Para pagar sin guardar la tarjeta, solicita un enlace de pago único.'}};
+    config.consent_collection = {terms_of_service:'required'};
+    config.custom_text = {
+      terms_of_service_acceptance:{message:'Autorizo a Althera a guardar mi tarjeta en Stripe para futuros pagos acordados y acepto las [condiciones](https://altherasolutions.com/terms).'},
+      submit:{message:'Pago único, sin suscripción. Los nuevos cargos requieren un acuerdo previo. Para pagar sin guardar la tarjeta, pide otro enlace.'}
+    };
     return;
   }
   const cents = Math.round(Number(monthly)*100);

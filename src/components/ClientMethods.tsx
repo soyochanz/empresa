@@ -13,7 +13,7 @@ export function CheckoutChoice({value,set,currency}:{value:Choice,set:(v:Choice)
  <option value="save">Pago único y guardar tarjeta</option>
  <option value="monthly">Pago inicial y suscripción mensual</option>
  </select></label>
- {value.checkoutOption==='save' && <p>El cliente autoriza guardar su tarjeta en Stripe. Los cargos futuros requieren un acuerdo aparte.</p>}
+ {value.checkoutOption==='save' && <p>Para pagar con este enlace, el cliente debe marcar la casilla que autoriza guardar su tarjeta en Stripe. Los cargos futuros requieren un acuerdo aparte.</p>}
  {value.checkoutOption==='monthly' && <label className="grid gap-1">Cuota mensual en {currency} · comienza en 30 días y se renueva hasta cancelar
  <input required className={field} type="number" min="0.01" max="1000000" step="0.01" value={value.monthly} onChange={e=>set({...value,monthly:e.target.value})}/></label>}
  </div>
