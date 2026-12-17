@@ -1,0 +1,74 @@
+.receipt-dialog,.wio-choice,.transit-hub {
+  --rc-bg:#131b2b; --rc-ink:#f4f7ff; --rc-muted:#bcc9dd; --rc-soft:#202c40;
+  --rc-line:#394760; --rc-warm:#36280f; --rc-amber:#ffce74; color-scheme:dark;
+}
+body.admin-theme-light :is(.receipt-dialog,.wio-choice,.transit-hub) {
+  --rc-bg:#fff; --rc-ink:#142238; --rc-muted:#52627a; --rc-soft:#f3f6fb;
+  --rc-line:#d6deeb; --rc-warm:#fff8e8; --rc-amber:#884409; color-scheme:light;
+}
+body :is(dialog,section).receipt-dialog.receipt-dialog {
+  margin:auto; width:min(94vw,510px); max-height:90dvh; overflow:auto; overscroll-behavior:contain;
+  padding:clamp(16px,4vw,26px); border:1px solid var(--rc-line); border-radius:22px;
+  background:var(--rc-bg)!important; color:var(--rc-ink)!important;
+  box-shadow:0 22px 70px #07142d42; font-size:14px; line-height:1.45; text-align:left;
+}
+dialog.receipt-dialog::backdrop {background:#09132880;backdrop-filter:blur(5px)}
+body .receipt-dialog.receipt-dialog :is(h3,strong,label,div,details,b) {color:var(--rc-ink)!important}
+body .receipt-dialog.receipt-dialog :is(p,small),body .wio-choice.wio-choice p {
+  color:var(--rc-muted)!important;font-size:13px;line-height:1.5;margin:0;
+}
+body .receipt-dialog.receipt-dialog p[role=alert] {color:#ee435a!important;font-weight:600}
+.receipt-head,.receipt-summary,.transit-heading,.transit-item {display:flex;align-items:center;gap:12px}
+.receipt-head h3,.receipt-dialog>h3 {font-size:20px;line-height:1.25;font-weight:750;letter-spacing:-.03em;margin:0}
+.receipt-head small {font-weight:600}
+.receipt-head .receipt-icon {display:grid;place-items:center;width:42px;height:42px;border-radius:14px;background:#eae9ff;color:#4b38d2!important}
+body .receipt-dialog.receipt-dialog .receipt-head button {
+  margin-left:auto;display:grid;place-items:center;border-radius:50%!important;padding:0!important;
+  width:34px;min-width:34px;height:34px;min-height:34px;border:none!important;background:var(--rc-soft)!important;color:var(--rc-ink)!important
+}
+.receipt-summary {justify-content:space-between;background:var(--rc-soft);padding:14px 16px;border-radius:14px;margin:20px 0;flex-wrap:wrap}
+.receipt-summary>div {min-width:0;flex:1 1 150px;overflow-wrap:anywhere}
+.receipt-summary b {font-size:19px;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+body .receipt-dialog details {padding:0!important;background:transparent!important;border:0!important}
+.receipt-dialog details>summary {display:none!important}
+body .receipt-dialog.receipt-dialog label,.wio-choice label {display:block;min-width:0;font-size:13px;font-weight:600}
+body .receipt-dialog.receipt-dialog :is(select,input),body .wio-choice.wio-choice input {
+  display:block;width:100%;min-width:0;margin-top:5px;font-weight:500;font-size:14px;
+  padding:10px 12px;border:1px solid var(--rc-line)!important;border-radius:11px;
+  background-color:var(--rc-bg)!important;color:var(--rc-ink)!important;
+}
+body .receipt-dialog.receipt-dialog .pay-filters,.wio-options {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 12px;padding:0
+}
+.wio-choice {margin:16px 0;padding-top:16px;border-top:1px solid var(--rc-line);color:var(--rc-ink)}
+.wio-options {margin:0;gap:7px}
+body .wio-choice.wio-choice .wio-options button {
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  padding:10px 5px!important;font-size:13px;font-weight:650;min-height:44px;
+  background:var(--rc-bg)!important;color:var(--rc-muted)!important;border:1px solid var(--rc-line)!important;border-radius:12px;
+}
+body .wio-choice.wio-choice .wio-options button[aria-pressed=true] {background:#ddf9ee!important;color:#065f49!important;border-color:#26ad86!important}
+body .wio-choice.wio-choice .wio-options button:last-child[aria-pressed=true] {background:var(--rc-warm)!important;color:var(--rc-amber)!important;border-color:#e7a22b!important}
+.receipt-footer {margin-top:18px}
+body .receipt-dialog.receipt-dialog button.receipt-primary,body .pay-panel .transit-item button {
+  background:#4936d6!important;color:white!important;border:0!important;font-size:14px;
+  font-weight:650;padding:12px 17px;border-radius:12px;box-shadow:0 3px 8px #4936d620;
+}
+.receipt-dialog button.receipt-primary {width:100%}
+.receipt-dialog button:disabled {opacity:.6;cursor:wait}
+.receipt-dialog button:hover:not(:disabled),.transit-item button:hover {filter:brightness(1.1)}
+body .pay-panel .transit-hub {margin:16px 0;padding:16px;border-radius:16px;border:1px solid #e9ad43;background:var(--rc-warm)!important}
+body .pay-panel .transit-hub :is(.transit-heading,strong,p,small,b) {color:var(--rc-ink)!important}
+.transit-heading {flex-wrap:wrap;gap:8px}
+body .pay-panel .transit-hub .transit-heading :is(strong,svg) {color:var(--rc-amber)!important}
+.transit-heading button {margin-left:auto}
+.transit-hub p,.transit-hub small {display:block;font-size:13px}
+.transit-item {margin-top:10px;flex-wrap:wrap;background:var(--rc-bg);border-radius:12px;padding:12px}
+.transit-item>div {flex:1 1 180px;overflow-wrap:anywhere}
+body .pay-panel .pay-row.is-in-transit {border-left:5px solid #e9a023!important}
+body .pay-panel .pay-row.is-in-transit .pay-state.paid {background:#fff0cd!important;color:#834409!important;border-radius:8px;padding:4px 8px;font-weight:700}
+@media(max-width:500px) {
+  body .receipt-dialog.receipt-dialog .pay-filters {grid-template-columns:1fr}
+  .wio-options button {flex-direction:column}
+  .transit-item button {width:100%}
+}

@@ -28,7 +28,7 @@ export function CheckoutChoice({value,set,currency,singleCycle}:{singleCycle?:bo
 type Props={key?:string,check?:()=>Promise<void>,expanded?:boolean,clientId:string,tx?:FinanceTransaction,sub?:string,prepare?:()=>Promise<void>,refresh?:()=>Promise<void>};
 export function ClientMethod({check,expanded,clientId,tx,sub,prepare,refresh}:Props){
  const [choice,set]=useState(initialChoice);
- const [method,change]=useState('stripe');
+ const [method,change]=useState<string>(tx?.paymentMethod||'stripe');
  const [busy,wait]=useState(false);
  const [result,show]=useState({url:'',text:''});
  const currency=tx?.currency||'EUR';
@@ -72,7 +72,7 @@ export function ClientMethod({check,expanded,clientId,tx,sub,prepare,refresh}:Pr
  {method==='stripe' && <CheckoutChoice singleCycle={!!tx?.recurrenceSourceId} value={choice} set={v=>{set(v);show({text:'',url:''})}} currency={currency}/>}
  {tx?.stripeCheckoutSessionId && <p>Si cambias a un método manual, se cerrará el enlace pendiente de Stripe. El cobro seguirá pendiente.</p>}
  </>}
- <button disabled={busy} type="button" onClick={submit} className="rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white">{busy?'Comprobando…':sub?'Generar enlace de cambio de tarjeta':method==='stripe'?(choice.checkoutOption==='recurring'?'Generar enlace de suscripción':'Generar enlace Stripe'):method==='transfer'?'Guardar transferencia · dejar pendiente':'Guardar sin marcar como pagado'}</button>
+ <button disabled={busy} type="button" onClick={submit} className="receipt-primary rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white">{busy?'Comprobando…':sub?'Generar enlace de cambio de tarjeta':method==='stripe'?(choice.checkoutOption==='recurring'?'Generar enlace de suscripción':'Generar enlace Stripe'):method==='transfer'?'Guardar transferencia · dejar pendiente':'Guardar sin marcar como pagado'}</button>
  <span role="status">{result.text}</span>
  {result.url && <div className="flex gap-2"><input aria-label="Enlace generado" className={field+' min-w-0 flex-1'} readOnly value={result.url} onFocus={e=>e.target.select()}/><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(result.url);show({...result,text:'Copiado'})}catch{show({...result,text:'Selecciona el enlace para copiarlo'})}}}>Copiar</button></div>}
  </div></details>

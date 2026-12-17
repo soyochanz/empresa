@@ -1,3 +1,4 @@
+import {Landmark,X} from 'lucide-react';
 import {authenticatedFetch} from '../utils/authenticatedFetch';
 import WioReceiptFields from './WioReceiptFields';
 import {settleWio,type ReceiptDraft} from '../utils/wioReceipt';
@@ -82,9 +83,11 @@ export default function MarkScheduledPaymentPaid({ payment, onSaved, onClose }: 
   }
  }
 
- return <section className="pay-month-history">
-  <div className="pay-month-title"><h3>Registrar {payment.direction==='expense'?'pago':'cobro'} · {payment.customer}</h3><button disabled={busy} onClick={onClose}>Cerrar</button></div>
-  <p>{payment.description} · {paymentMoney(payment)} · {payment.method}</p>
+ const modal=useRef<HTMLDialogElement>(null);
+ React.useEffect(()=>{modal.current?.showModal()},[]);
+ return <dialog ref={modal} className="receipt-dialog" aria-label="Registrar movimiento" onCancel={e=>{e.preventDefault();if(!busy)onClose()}}>
+  <div className="receipt-head"><span className="receipt-icon"><Landmark size={21}/></span><div><small>{payment.recurring?'Cuota recurrente':'Movimiento manual'}</small><h3>Registrar {payment.direction==='expense'?'pago':'cobro'}</h3></div><button type="button" aria-label="Cerrar" disabled={busy} onClick={onClose}><X size={18}/></button></div>
+  <div className="receipt-summary"><div><strong>{payment.customer}</strong><p>{payment.description}</p></div><b>{paymentMoney(payment)}</b></div>
   <div className="pay-filters">
    <label>Método de pago <select aria-label="Método de pago" value={method} disabled={busy} onChange={event => setMethod(event.target.value as typeof method)}>
     <option value="transfer">Transferencia bancaria</option><option value="cash">Efectivo</option><option value="card">Tarjeta</option>
@@ -96,6 +99,6 @@ export default function MarkScheduledPaymentPaid({ payment, onSaved, onClose }: 
   <label>Fecha de {payment.direction==='expense'?'pago':'cobro'} <input type="date" value={paidDate} max={toFinanceDateKey(new Date())} onChange={event => setPaidDate(event.target.value)} /></label>
   {wio&&<WioReceiptFields amount={payment.amount} currency={payment.currency} draft={draft} set={setDraft}/>}
   {error && <p role="alert" className="pay-warning">{error}</p>}
-  <div className="pay-toolbar"><button disabled={busy} onClick={() => void save()}>{busy ? 'Registrando…' : payment.direction==='expense'?'Confirmar pago realizado':'Confirmar cobro recibido'}</button></div>
- </section>;
+  <div className="receipt-footer"><button className="receipt-primary" disabled={busy} onClick={() => void save()}>{busy ? 'Registrando…' : payment.direction==='expense'?'Confirmar pago realizado':wio&&draft.transit?'Confirmar en tránsito':'Confirmar cobro recibido'}</button></div>
+ </dialog>;
 }

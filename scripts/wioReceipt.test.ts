@@ -35,3 +35,12 @@ test('Invalid values fail, unrelated transactions excluded',()=>{
  }
  assert.equal(ledgerWithFees([{...sale,wioReceipt:r,status:'pending'}]).length,1);
 });
+
+import {buildMonthlyPaymentActivity,buildPaymentMaster} from '../src/utils/paymentSchedule';
+test('Cobros tracks the paid occurrence awaiting Wio independently of its recurring source',()=>{
+ const tx={...sale,recurrenceSourceId:'plan',recurrenceScheduledDate:sale.date};
+ const rows=(payment:FinanceTransaction)=>buildPaymentMaster([],buildMonthlyPaymentActivity([payment],[],[],[],new Date(2026,2,1),true));
+ const transit=withReceipt(tx,{state:'transit'});
+ assert.deepEqual(rows(transit).map(p=>[p.state,p.transitId]),[['paid',tx.id]]);
+ assert.deepEqual(rows(withReceipt(transit,r)).map(p=>[p.state,p.transitId]),[['paid',undefined]]);
+});

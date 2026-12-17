@@ -3670,7 +3670,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   </span>
   </div>
 
-  {activeTab === 'upcoming' && <UpcomingPayments inline {...paymentAgenda} contacts={contacts} onRefresh={() => {paymentAgenda.refresh(); void db.getFinanceTransactions().then(setTransactions).catch(() => showToast('Actualiza Finanzas para cargar el cobro registrado.', true)); void onRefreshFinance?.();}} onCalendar={() => onNavigate?.('calendar', 'push')} />}
+  {activeTab === 'upcoming' && <UpcomingPayments inline transactions={transactions} {...paymentAgenda} contacts={contacts} onRefresh={() => {paymentAgenda.refresh(); void db.getFinanceTransactions().then(setTransactions).catch(() => showToast('Actualiza Finanzas para cargar el cobro registrado.', true)); void onRefreshFinance?.();}} onCalendar={() => onNavigate?.('calendar', 'push')} />}
   {activeTab === 'fiscal' && <CompanyFiscalSettings />}
   {activeTab === 'comerciales' && <div className="finance-team-tabs" role="tablist" aria-label="Equipo"><button role="tab" aria-selected={teamSection==='commercials'} onClick={()=>setTeamSection('commercials')}>Comerciales</button><button role="tab" aria-selected={teamSection==='payroll'} onClick={()=>setTeamSection('payroll')}>Nóminas</button></div>}
   {activeTab === 'comerciales' && teamSection === 'payroll' && <Payroll transactions={transactions} onRefresh={async()=>{setTransactions(await db.getFinanceTransactions());paymentAgenda.refresh();}} />}
