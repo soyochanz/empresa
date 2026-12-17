@@ -1,5 +1,5 @@
 import {manualSubscription} from './api/manualSubscription';
-import {applyCard,setupLink,configureCheckout,assertReplaceable} from './api/crmCheckout';
+import {applyCard,setupLink,configureCheckout,assertReplaceable,assertPendingSignup} from './api/crmCheckout';
 import {wioPayoutRow,UAE_STRIPE_ACCOUNT} from './api/stripePayoutLedger';
 import { registerCompanyFiscalProfile } from './api/companyFiscalProfile';
 import {registerExchangeRates} from './api/exchangeRates';
@@ -2009,9 +2009,10 @@ app.post('/api/stripe/pending-method',requireAdminAuth,async(req,res)=>{
     if(contactError || !contact) return res.sendStatus(404);
     const stripe=oldId ? (await stripeAccounts().owner('checkout.sessions',oldId)).client : stripeAccounts().primary.client;
     const old=oldId ? await stripe.checkout.sessions.retrieve(oldId,{expand:['payment_intent']}) : null;
-    if(old?.mode==='subscription' && old.metadata?.checkoutOption==='recurring' && old.metadata.manualSource===sourceId && old.metadata.pendingTxId===txId && old.metadata.clientId===clientId){
-      if(old.status==='open' && recurring && old.amount_total===cents && old.currency===code && old.url)return res.json({url:old.url});
-      if(old.status!=='expired')throw Error('Ya hay una suscripción o un enlace de alta abierto. Comprueba Stripe.');
+    if(old?.mode==='subscription'){
+      assertPendingSignup(old,clientId,txId,sourceId,due,cents,code);
+      if(old.status==='open' && recurring && old.url && old.metadata?.althera_replaced!=='true')return res.json({url:old.url});
+      if(method==='stripe' && old.status==='open')throw Error('Cambia primero a transferencia para cerrar el enlace de suscripción.');
     }else if(old) assertReplaceable(old,clientId,txId,cents,code);
     const {data:links,error:lookupError}=await supabaseAdmin.from('stripe_short_links').select('slug,stripe_checkout_session_id').eq('pending_tx_id',txId);
     if(lookupError) throw lookupError;
@@ -2054,7 +2055,7 @@ app.post('/api/stripe/pending-method',requireAdminAuth,async(req,res)=>{
         // Ignore the expiration webhook even if it beats the database commit.
         await stripe.checkout.sessions.update(old.id,{metadata:{althera_replaced:'true'}});
         const expired=await stripe.checkout.sessions.expire(old.id);
-        if(expired.status!=='expired'||expired.payment_status!=='unpaid') throw Error('No se pudo cerrar la sesión.');
+        if(expired.status!=='expired'||expired.payment_status!=='unpaid'||expired.subscription||expired.invoice) throw Error('No se pudo cerrar la sesión.');
       }
       const {error:commitError}=await supabaseAdmin.rpc('crm_pending_method',{
         p_id:txId,p_old:d,p_amount:cents/100,p_new:description,p_method:method,p_link:linkData

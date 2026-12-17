@@ -58,3 +58,13 @@ export function assertReplaceable(session:Stripe.Checkout.Session,client:string,
     (intent && (typeof intent==='string'||!['canceled','requires_payment_method'].includes(intent.status))))
     throw Error('El enlace no es un pago único pendiente verificable. Sincroniza Stripe antes de continuar.');
 }
+
+// An unpaid signup link is not an active subscription. Only retire our own exact cycle.
+export function assertPendingSignup(s:Stripe.Checkout.Session,client:string,tx:string,source:string|undefined,due:string,cents:number,currency:string){
+ const m=s.metadata;
+ if(!source||!due||s.mode!=='subscription'||m?.checkoutOption!=='recurring'||m.manualSource!==source||
+    m.manualDue!==due||m.pendingTxId!==tx||m.clientId!==client||s.client_reference_id!==tx||
+    s.amount_total!==cents||s.currency!==currency||s.payment_status!=='unpaid'||s.subscription||s.invoice||
+    s.payment_intent||!['open','expired'].includes(s.status||'')||m.althera_deleted==='true')
+  throw Error('No se puede cerrar el enlace. Comprueba si Stripe ya ha iniciado un pago o una suscripción.');
+}

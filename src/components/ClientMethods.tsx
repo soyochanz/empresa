@@ -55,6 +55,7 @@ export function ClientMethod({check,expanded,clientId,tx,sub,prepare,refresh}:Pr
    url=data.url||'';
    show({url,text:sub?'Enlace privado para cambiar tarjeta. Comparte solo con el titular.':url?'Enlace de pago listo':'Método actualizado · sigue pendiente'});
    invalidateSharedPipelineCache(['finance_transactions','finance_invoices']);
+   if(!url&&method!=='stripe')window.dispatchEvent(new Event('althera:forecast-changed'));
    await refresh?.();
   } catch(e:any){show({url,text:e.message});}
   finally{wait(false);}
@@ -69,9 +70,9 @@ export function ClientMethod({check,expanded,clientId,tx,sub,prepare,refresh}:Pr
  <option value="stripe">Stripe</option><option value="transfer">Transferencia</option><option value="cash">Efectivo</option><option value="card">Tarjeta externa</option>
  </select></label>
  {method==='stripe' && <CheckoutChoice singleCycle={!!tx?.recurrenceSourceId} value={choice} set={v=>{set(v);show({text:'',url:''})}} currency={currency}/>}
- {tx?.stripeCheckoutSessionId && <p>Si cambias la modalidad se cerrará la sesión anterior de Stripe.</p>}
+ {tx?.stripeCheckoutSessionId && <p>Si cambias a un método manual, se cerrará el enlace pendiente de Stripe. El cobro seguirá pendiente.</p>}
  </>}
- <button disabled={busy} type="button" onClick={submit} className="rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white">{busy?'Comprobando…':sub?'Generar enlace de cambio de tarjeta':method==='stripe'?(choice.checkoutOption==='recurring'?'Generar enlace de suscripción':'Generar enlace Stripe'):'Guardar sin marcar como pagado'}</button>
+ <button disabled={busy} type="button" onClick={submit} className="rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white">{busy?'Comprobando…':sub?'Generar enlace de cambio de tarjeta':method==='stripe'?(choice.checkoutOption==='recurring'?'Generar enlace de suscripción':'Generar enlace Stripe'):method==='transfer'?'Guardar transferencia · dejar pendiente':'Guardar sin marcar como pagado'}</button>
  <span role="status">{result.text}</span>
  {result.url && <div className="flex gap-2"><input aria-label="Enlace generado" className={field+' min-w-0 flex-1'} readOnly value={result.url} onFocus={e=>e.target.select()}/><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(result.url);show({...result,text:'Copiado'})}catch{show({...result,text:'Selecciona el enlace para copiarlo'})}}}>Copiar</button></div>}
  </div></details>

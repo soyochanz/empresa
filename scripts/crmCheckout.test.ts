@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {configureCheckout,applyCard,setupLink,assertReplaceable} from '../api/crmCheckout';
+import {configureCheckout,applyCard,setupLink,assertReplaceable,assertPendingSignup} from '../api/crmCheckout';
 const base=():any=>({mode:'payment',metadata:{pendingTxId:'x'},line_items:[{quantity:1,price_data:{currency:'eur',unit_amount:9640}}]});
 test('pago único intacto y guardado con consentimiento',()=>{
  const c=base();configureCheckout(c);assert.deepEqual(c,base());
@@ -36,4 +36,13 @@ test('cambio de tarjeta vinculado a la misma suscripción, sin reintento manual'
  await applyCard(stripe,s);assert.deepEqual(writes,[]);
  intent.customer='cus_a';await applyCard(stripe,s);await applyCard(stripe,s);
  assert.deepEqual(writes,['sub_a']);assert.equal(sub.default_payment_method,'new');
+});
+
+test('cambiar alta pendiente a transferencia solo con sesión impagada del mismo vencimiento',()=>{
+ const session:any={mode:'subscription',status:'open',payment_status:'unpaid',currency:'eur',amount_total:4900,client_reference_id:'tx',
+  metadata:{checkoutOption:'recurring',clientId:'c',pendingTxId:'tx',manualSource:'s',manualDue:'2026-12-05'}};
+ const check=(changes:any)=>assertPendingSignup({...session,...changes},'c','tx','s','2026-12-05',4900,'eur');
+ check({});check({status:'expired'});
+ for(const delta of [{status:'complete'},{payment_status:'paid'},{subscription:'sub'},{invoice:'in'},{payment_intent:'pi'},
+   {amount_total:5000},{currency:'aed'},{client_reference_id:'different'},{metadata:{...session.metadata,manualDue:'2026-11-05'}}])assert.throws(()=>check(delta));
 });
