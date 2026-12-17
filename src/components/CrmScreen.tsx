@@ -14,7 +14,7 @@ import {usePaymentSchedule} from '../hooks/usePaymentSchedule';
 import {invoiceStripeMethods} from '../utils/invoiceStripeMethods';
 import {clientHasBalance,isOpenClientCharge} from '../utils/clientBalance';
 import ClientContractsModal from './ClientContractsModal';
-import { DEFAULT_INVOICE_ISSUER } from '../utils/invoiceIssuer';
+
 import ClientInvoicesModal from './ClientInvoicesModal';
 import ChargeConceptPicker from './ChargeConceptPicker';
 import ClientQuickLinks,{clientLink} from './ClientQuickLinks';
@@ -29,7 +29,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ClientContact, CalendarEvent, Screen, Invoice, FinanceTransaction, ComercialAccount, InvoiceItem, ComercialLead } from '../types';
 import { beginBlockingDatabaseOperation, db } from '../supabaseClient';
-import { buildInvoiceHtml, downloadInvoicePdf } from '../utils/invoiceHtml';
+import { buildInvoiceHtml, printInvoiceHtml, downloadInvoicePdf } from '../utils/invoiceHtml';
 import { getNextInvoiceNumber } from '../utils/invoiceNumber';
 import { resolveInvoiceClientData, setInvoicePrefill } from '../utils/invoicePrefill';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
@@ -44,7 +44,7 @@ import {
  Calendar, 
  Link as LinkIcon, 
  ChevronRight, 
- Download, 
+ Printer, Download,
  X,
  UserPlus,
  Eye,
@@ -2150,21 +2150,12 @@ React.useEffect(() => {
   }
  };
 
- const handleDownloadInvoiceHtml = async (inv: Invoice) => {
- // Repair legacy line flags before exporting, using all receipts (including outside the ledger).
- const reconciled = reconcileInvoicePayments(inv, transactions);
- if (JSON.stringify(reconciled) !== JSON.stringify(inv)) {
-  try {
-   await db.updateFinanceInvoice(reconciled);
-   setInvoices(current => current.map(item => item.id === inv.id ? reconciled : item));
-  } catch (error) {
-   window.alert('No se pudo guardar el estado actualizado de la factura. Inténtalo de nuevo.');
-   return;
-  }
- }
- inv = reconciled;
-
- const filename = `Factura_${inv.id}_${inv.clientName.replace(/\s+/g, '_')}.pdf`;
+ const [exportingInvoice,setExportingInvoice] = useState('');
+ const handleDownloadInvoiceHtml = async (inv: Invoice, print = false) => {
+ if (exportingInvoice) return;
+ setExportingInvoice(inv.id);
+ try {
+ const filename = `Factura_${inv.id}_${(inv.clientName || 'Cliente').replace(/\s+/g, '_')}.pdf`;
  const invoiceTransactionIds = new Set(
   inv.items.flatMap(item => [item.pendingTxId, item.id]).filter((id): id is string => Boolean(id))
  );
@@ -2180,340 +2171,6 @@ React.useEffect(() => {
  );
  const lastPaymentDate = paidTransactions.map(tx => tx.date).filter(Boolean).sort((a, b) => b.localeCompare(a))[0];
  const effectiveDueDate = lastPaymentDate || inv.dueDate;
- const cleanInvoiceConcept = (description: string) =>
-  description.replace(/\s*\((?:Pendiente|Cobrado)\)\s*$/i, '').trim();
- 
- const legacyHtmlContent = `<!DOCTYPE html>
-<html lang="es">
-<head>
- <meta charset="UTF-8">
- <title>Factura ${inv.id} - ${inv.clientName}</title>
- <style>
- body {
-  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  color: #334155;
-  margin: 0;
-  padding: 40px;
-  line-height: 1.6;
-  background-color: #f8fafc;
- }
- .invoice-card {
-  max-width: 800px;
-  margin: 0 auto;
-  background: #ffffff;
-  padding: 50px;
-  border: 1px solid #e2e8f0;
-  border-radius: 16px;
-  box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.02);
- }
- .header-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 40px;
- }
- .company-title {
-  font-size: 24px;
-  font-weight: 850;
-  color: #0f172a;
-  letter-spacing: -0.025em;
-  margin: 0;
- }
- .company-logo {
-  display: block;
-  width: 150px;
-  max-height: 72px;
-  object-fit: contain;
-  object-position: left center;
-  margin-bottom: 12px;
- }
- .company-sub {
-  font-size: 11px;
-  color: #64748b;
-  margin-top: 5px;
-  line-height: 1.5;
- }
- .invoice-title-block {
-  text-align: right;
- }
- .invoice-label {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: #3b82f6;
- }
- .invoice-number {
-  font-size: 20px;
-  font-weight: 900;
-  color: #0f172a;
-  margin: 2px 0;
- }
- .invoice-dates {
-  font-size: 11px;
-  color: #64748b;
-  font-family: monospace;
- }
- .stakeholders {
-  display: table;
-  width: 100%;
-  margin-bottom: 40px;
- }
- .stakeholder-column {
-  display: table-cell;
-  width: 50%;
-  vertical-align: top;
- }
- .stakeholder-box {
-  margin-right: 15px;
-  padding: 20px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
- }
- .stakeholder-box.recipient {
-  margin-right: 0;
-  margin-left: 15px;
- }
- .box-title {
-  font-size: 9px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #64748b;
-  margin: 0 0 6px 0;
-  font-weight: bold;
- }
- .box-name {
-  font-size: 13px;
-  font-weight: 700;
-  color: #0f172a;
-  margin: 0 0 4px 0;
- }
- .box-detail {
-  font-size: 11px;
-  color: #475569;
-  margin: 0;
-  line-height: 1.5;
- }
- .items-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 30px;
- }
- .items-table th {
-  background: #f1f5f9;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #475569;
-  padding: 12px;
-  text-align: left;
-  border-bottom: 2px solid #e2e8f0;
- }
- .items-table td {
-  padding: 14px 12px;
-  font-size: 12px;
-  color: #334155;
-  border-bottom: 1px solid #f1f5f9;
- }
- .items-table td.qty {
-  text-align: center;
- }
- .items-table td.price, .items-table td.total {
-  text-align: right;
-  font-family: monospace;
- }
- .totals-block {
-  float: right;
-  width: 300px;
-  margin-bottom: 40px;
- }
- .totals-table {
-  width: 100%;
-  border-collapse: collapse;
- }
- .totals-table td {
-  padding: 6px 0;
-  font-size: 12px;
-  color: #64748b;
- }
- .totals-table td.value {
-  text-align: right;
-  font-family: monospace;
- }
- .totals-table tr.grand-total td {
-  font-size: 15px;
-  font-weight: 800;
-  color: #0f172a;
-  padding-top: 12px;
-  border-top: 1px solid #e2e8f0;
- }
- .totals-table tr.grand-total td.value {
-  color: #0f172a;
- }
- .clear {
-  clear: both;
- }
- .bank-box {
-  background: #fffbeb;
-  border: 1px dashed #f59e0b;
-  border-radius: 12px;
-  padding: 20px;
-  font-size: 11px;
-  color: #5c3e03;
-  margin-bottom: 30px;
- }
- .bank-title {
-  font-weight: 700;
-  font-size: 12px;
-  margin: 0 0 12px 0;
-  color: #b45309;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
- }
- .bank-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px 20px;
- }
- .bank-item-title {
-  color: #92400e;
-  font-weight: 600;
- }
- .bank-item-val {
-  font-family: monospace;
-  font-size: 11px;
-  color: #78350f;
- }
- .footer {
-  text-align: center;
-  font-size: 11px;
-  color: #94a3b8;
-  border-top: 1px solid #f1f5f9;
-  padding-top: 20px;
-  margin-top: 20px;
- }
- .status-badge {
-  display: inline-block;
-  padding: 4px 10px;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  border-radius: 9999px;
-  margin-top: 10px;
- }
- .status-paid {
-  background-color: #dcfce7;
-  color: #15803d;
- }
- .status-pending {
-  background-color: #fef9c3;
-  color: #a16207;
- }
- </style>
-</head>
-<body>
- <div class="invoice-card">
- <table class="header-table">
-  <tr>
-  <td>
-   <img class="company-logo" src="https://czyrolmczcwtexxgxzrg.supabase.co/storage/v1/object/public/webs/althera_logo_transparente.png" alt="Althera Solutions">
-   <h1 class="company-title">${inv.issuerBrand || DEFAULT_INVOICE_ISSUER.brand}</h1>
-   <div class="company-sub">
-   ${inv.issuerName || DEFAULT_INVOICE_ISSUER.name}<br>
-   ${(inv.issuerTaxId || DEFAULT_INVOICE_ISSUER.taxId).startsWith('Licencia') ? '' : 'NIF/DNI: '}${inv.issuerTaxId || DEFAULT_INVOICE_ISSUER.taxId}<br>
-   ${inv.issuerAddress || DEFAULT_INVOICE_ISSUER.address}<br>
-   ${inv.issuerEmail || DEFAULT_INVOICE_ISSUER.email}
-   </div>
-  </td>
-  <td class="invoice-title-block">
-   <div class="invoice-label">FACTURA</div>
-   <div class="invoice-number">${inv.id}</div>
-   <div class="invoice-dates">
-   Fecha: ${inv.date}<br>
-   Vence: ${effectiveDueDate}
-   </div>
-   <div class="status-badge ${isInvoicePaid ? 'status-paid' : 'status-pending'}">
-   ${isInvoicePaid ? 'PAGADA' : 'PENDIENTE'}
-   </div>
-  </td>
-  </tr>
- </table>
-
- <div class="stakeholders">
-  <div class="stakeholder-column">
-  <div class="stakeholder-box">
-   <div class="box-title">EMISOR</div>
-   <div class="box-name">${inv.issuerName || DEFAULT_INVOICE_ISSUER.name}</div>
-   <div class="box-detail">
-   ${(inv.issuerTaxId || DEFAULT_INVOICE_ISSUER.taxId).startsWith('Licencia') ? '' : 'NIF/DNI: '}${inv.issuerTaxId || DEFAULT_INVOICE_ISSUER.taxId}<br>
-   ${inv.issuerAddress || DEFAULT_INVOICE_ISSUER.address}<br>
-   ${inv.issuerBrand || DEFAULT_INVOICE_ISSUER.brand}<br>
-   ${inv.issuerEmail || DEFAULT_INVOICE_ISSUER.email}
-   </div>
-  </div>
-  </div>
-  <div class="stakeholder-column">
-  <div class="stakeholder-box recipient">
-   <div class="box-title">CLIENTE</div>
-   <div class="box-name">${inv.clientName}</div>
-   <div class="box-detail">
-   Email: ${inv.clientEmail}<br>
-   CIF/NIF/DNI: ${inv.clientTaxId || 'No indicado'}<br>
-   Dirección fiscal: ${inv.clientAddress || 'No indicada'}
-   </div>
-  </div>
-  </div>
- </div>
-
- <table class="items-table">
-  <thead>
-  <tr>
-   <th>Concepto / Descripción</th>
-   <th style="text-align: center; width: 80px;">Cant.</th>
-   <th style="text-align: right; width: 120px;">Precio Unit.</th>
-   <th style="text-align: right; width: 120px;">Total</th>
-  </tr>
-  </thead>
-  <tbody>
-  ${(inv.items || []).map(item => `
-   <tr>
-   <td>${cleanInvoiceConcept(item.description)}</td>
-   <td class="qty">${item.quantity}</td>
-   <td class="price">${Number(item.unitPrice).toFixed(2)} €</td>
-   <td class="total">${Number(item.total).toFixed(2)} €</td>
-   </tr>
-  `).join('')}
-  </tbody>
- </table>
-
- <div class="totals-block">
-  <table class="totals-table">
-  <tr>
-   <td>Subtotal:</td>
-   <td class="value">${Number(inv.subtotal).toFixed(2)} €</td>
-  </tr>
-  <tr>
-   <td>I.V.A. (${inv.taxPercentage}%):</td>
-   <td class="value">${Number(inv.taxAmount).toFixed(2)} €</td>
-  </tr>
-  <tr class="grand-total">
-   <td>Total Factura:</td>
-   <td class="value">${Number(inv.total).toFixed(2)} €</td>
-  </tr>
-  </table>
- </div>
- 
- <div class="clear"></div>
-
- <div class="footer">
-  ¡Gracias por tu confianza y colaboración!<br>
-  Esta factura se rige bajo los términos acordados. Ante cualquier duda, ponte en contacto con contacto@altherasolutions.com
- </div>
- </div>
-</body>
-</html>`;
- void legacyHtmlContent;
  const htmlContent = buildInvoiceHtml(resolveInvoiceClientData(inv, contacts), {
   paymentDetails:await invoiceStripeMethods(inv,transactions),
   transactions,
@@ -2521,6 +2178,7 @@ React.useEffect(() => {
   dueDate: effectiveDueDate
  });
 
+ if (print) return await printInvoiceHtml(htmlContent);
  await downloadInvoicePdf(htmlContent, filename);
 
  // Show toast message
@@ -2529,6 +2187,11 @@ React.useEffect(() => {
   toast.innerText = `Descargada factura ${inv.id} correctamente.`;
   toast.classList.remove('opacity-0');
   setTimeout(() => toast.classList.add('opacity-0'), 3500);
+ }
+ } catch (error) {
+  window.alert(error instanceof Error ? error.message : 'No se pudo preparar la factura.');
+ } finally {
+  setExportingInvoice('');
  }
  };
 
@@ -5028,11 +4691,16 @@ React.useEffect(() => {
         <span>Conceptos</span></button>
 
         <button
+         type="button" disabled={!!exportingInvoice} data-action="accent"
+         onClick={() => handleDownloadInvoiceHtml(inv, true)}>
+         <Printer className="w-3.5 h-3.5" /><span>Imprimir</span>
+        </button>
+        <button type="button" disabled={!!exportingInvoice}
          onClick={() => handleDownloadInvoiceHtml(inv)}
-         data-action="accent" title="Imprimir / Descargar Factura"
+         data-action="accent" title="Descargar factura en PDF"
         >
          <Download className="w-3.5 h-3.5" />
-        <span>Descargar PDF</span></button>
+        <span>{exportingInvoice===inv.id?'Preparando…':'Descargar PDF'}</span></button>
 
         <button
          type="button"

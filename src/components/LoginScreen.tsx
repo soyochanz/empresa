@@ -1,10 +1,11 @@
+import {isAccountingStaff} from '../utils/staffAccess';
 import React, { useState } from 'react';
 import { Mail, Lock, Eye, EyeOff, ArrowRight, User, AlertCircle, CheckCircle } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { isAuthorizedAdminUser } from '../utils/adminAuth';
 
 interface LoginScreenProps {
- onSignIn: (sessionUser?: { id: string | null; email: string; name: string }) => void;
+ onSignIn: (sessionUser?: { id: string | null; email: string; name: string; accountingStaff?: boolean }) => void;
  onBackToLanding?: () => void;
 }
 
@@ -120,6 +121,7 @@ export default function LoginScreen({ onSignIn, onBackToLanding }: LoginScreenPr
    setSuccessMsg('Inicio de sesión correcto. Redirigiendo...');
    setTimeout(() => {
    onSignIn({
+    accountingStaff: isAccountingStaff(data.user),
     id: data.user.id,
     email: data.user.email || normalizedEmail,
     name: data.user.user_metadata?.name || data.user.email?.split('@')[0] || 'Agency Member'

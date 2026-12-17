@@ -1,6 +1,7 @@
+import {isAccountingStaff,accountingApiAllowed} from '../../src/utils/staffAccess';
 import type { RequestHandler } from 'express';
 
-type VerifiedUser = {id:string; email?:string; email_confirmed_at?:string};
+type VerifiedUser = {id:string; email?:string; email_confirmed_at?:string; app_metadata?:Record<string,unknown>};
 export function adminAuth(verify:(token:string)=>Promise<VerifiedUser|null>, ids:Set<string>, emails:Set<string>):RequestHandler {
  return async(req,res,next)=>{
   res.setHeader('Cache-Control','private, no-store');
@@ -8,7 +9,7 @@ export function adminAuth(verify:(token:string)=>Promise<VerifiedUser|null>, ids
   if(!match) return void res.status(401).json({error:'Sesión administrativa requerida.'});
   try {
    const user=await verify(match[1]);
-   if(!user || !(ids.has(user.id) || (user.email_confirmed_at && emails.has((user.email||'').trim().toLowerCase())))) {
+   if(!user || !((isAccountingStaff(user) && accountingApiAllowed(req.method,req.originalUrl)) || ids.has(user.id) || (user.email_confirmed_at && emails.has((user.email||'').trim().toLowerCase())))) {
     return void res.status(403).json({error:'Acceso administrativo no autorizado.'});
    }
    res.locals.adminUserId=user.id; next();

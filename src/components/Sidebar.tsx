@@ -1,3 +1,4 @@
+import {accountingScreens} from '../utils/staffAccess';
 import { ComponentType } from 'react';
 import { BarChart3, Bell, BriefcaseBusiness, Building2, CalendarDays, ChevronRight, Code2, FileText, FolderKanban, Home, Infinity, Instagram, LayoutDashboard, LogOut, Mail, Megaphone, NotebookPen, Orbit, PanelLeftClose, PanelLeftOpen, PhoneCall, Receipt, ScrollText, Search, Target, Utensils, UsersRound, Workflow, X } from 'lucide-react';
 import { Screen } from '../types';
@@ -5,7 +6,7 @@ import { Screen } from '../types';
 interface SidebarProps {
  currentScreen: Screen;
  onNavigate: (target: Screen, transition: 'none' | 'push' | 'push_back') => void;
- currentUser?: { name: string; email: string; id: string | null } | null;
+ currentUser?: { name: string; email: string; id: string | null; accountingStaff?: boolean } | null;
  onLogout?: () => void;
  onOpenNotifications?: () => void;
  unreadCount?: number;
@@ -72,7 +73,7 @@ export default function Sidebar({ currentScreen, onNavigate, currentUser, onLogo
    <button type="button" onClick={onToggleCollapsed} className="sidebar-collapse-toggle absolute -right-3 top-1/2 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-white/10 bg-[#101217] text-slate-400 shadow-lg transition hover:border-[#d6b96f]/35 hover:text-[#e5cb8b] lg:flex" aria-label={collapsed ? 'Expandir menú' : 'Colapsar menú'} title={collapsed ? 'Expandir menú' : 'Colapsar menú'}>{collapsed ? <PanelLeftOpen className="h-3.5 w-3.5" /> : <PanelLeftClose className="h-3.5 w-3.5" />}</button>
   </div>
 
-  <nav className={`relative min-h-0 flex-1 overflow-y-auto px-3 pb-5 pt-1 ${collapsed ? 'lg:px-2' : ''}`}>{groups.map(group => <div key={group.label} className={`${collapsed ? 'lg:mt-3' : 'mt-5 first:mt-2'}`}>
+  <nav className={`relative min-h-0 flex-1 overflow-y-auto px-3 pb-5 pt-1 ${collapsed ? 'lg:px-2' : ''}`}>{groups.map(group => ({...group, items: group.items.filter(item => !currentUser?.accountingStaff || accountingScreens.has(item.screen))})).filter(group => group.items.length).map(group => <div key={group.label} className={`${collapsed ? 'lg:mt-3' : 'mt-5 first:mt-2'}`}>
    <p className={`mb-1.5 px-3 text-[8px] font-semibold uppercase tracking-[.24em] text-white/22 ${collapsed ? 'lg:hidden' : ''}`}>{group.label}</p>
    <div className="space-y-1">{group.items.map(item => { const Icon = item.icon; const active = currentScreen === item.screen; return <button key={item.screen} onClick={() => navigate(item.screen)} title={collapsed ? item.label : undefined} aria-label={item.label} aria-current={active ? 'page' : undefined} className={`group flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition ${collapsed ? 'lg:justify-center lg:px-1.5' : ''} ${active ? 'border-[#d6b96f]/25 bg-gradient-to-r from-[#d6b96f]/[0.13] to-cyan-300/[0.035] text-white shadow-[inset_2px_0_0_#d6b96f]' : 'border-transparent text-slate-400 hover:border-white/[0.055] hover:bg-white/[0.035] hover:text-white'}`}>
     <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition ${active ? 'border-[#d6b96f]/20 bg-[#d6b96f]/[0.08] text-[#e5cb8b]' : 'border-white/[0.055] bg-white/[0.018] text-slate-500 group-hover:text-cyan-200'}`}><Icon className="h-4 w-4" /></span>
@@ -87,13 +88,13 @@ export default function Sidebar({ currentScreen, onNavigate, currentUser, onLogo
     <button onClick={() => onLogout ? onLogout() : onNavigate('acceso','push_back')} title={collapsed ? 'Cerrar sesión' : undefined} className="flex flex-col items-center gap-1.5 rounded-xl px-2 py-2 text-[8px] text-slate-500 transition hover:bg-red-500/[0.07] hover:text-red-300"><LogOut className="mt-1.5 h-3.5 w-3.5" /><span className={collapsed ? 'lg:hidden' : ''}>Salir</span></button>
    </div>
   </div>
-  <details aria-label="Herramientas" className={`relative shrink-0 border-t border-white/[0.07] px-4 py-3 ${collapsed ? 'lg:px-2 lg:py-2' : ''}`}>
+  {!currentUser?.accountingStaff && <details aria-label="Herramientas" className={`relative shrink-0 border-t border-white/[0.07] px-4 py-3 ${collapsed ? 'lg:px-2 lg:py-2' : ''}`}>
    <summary className="cursor-pointer select-none px-1 py-2 text-[10px] font-semibold uppercase tracking-[.18em] text-slate-400" title="Herramientas">Herramientas</summary>
    <div className={`mt-2 max-h-[35vh] overflow-y-auto grid grid-cols-3 gap-2 ${collapsed ? 'lg:grid-cols-1' : ''}`}>{tools.map(tool => {
     const content=<><span className="flex h-9 w-full items-center justify-center rounded-lg bg-white/95 px-2"><img src={tool.logo} alt="" className="max-h-6 max-w-full object-contain" loading="lazy"/></span><span className={`text-[9px] font-medium ${collapsed?'lg:hidden':''}`}>{tool.name}</span></>;
     const className="sidebar-tool flex min-w-0 flex-col items-center gap-1.5 rounded-xl border border-slate-400/15 bg-slate-400/5 p-1.5 text-slate-400 transition hover:border-sky-400/40 hover:bg-sky-400/10";
     return tool.href?<a key={tool.name} href={tool.href} target="_blank" rel="noopener noreferrer" aria-label={tool.name} title={tool.name} className={className}>{content}</a>:<button key={tool.name} onClick={()=>navigate(tool.screen!)} aria-label={tool.name} className={className}>{content}</button>;
    })}</div>
-  </details>
+  </details>}
  </aside>;
 }

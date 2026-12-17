@@ -1,3 +1,5 @@
+import FinanceHighlights from './FinanceHighlights';
+import {monthlyFunds} from '../utils/monthlyFunds';
 import {WioButton} from './WioReceiptFields';
 import {manualBank,withReceipt} from '../utils/wioReceipt';
 import {ledgerWithFees,receiptDraft,receiptFor,feeAED} from '../utils/wioReceipt';
@@ -36,7 +38,7 @@ import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContaine
 import { FinanceTransaction, Invoice, ClientContact, Screen, InvoiceItem, ComercialAccount } from '../types';
 import { db, invalidateSharedPipelineCache, supabase } from '../supabaseClient';
 import { countUniqueInitialSales, getRankableCommercials, getUniqueInitialSales } from '../utils/salesRewards';
-import { buildInvoiceHtml, downloadInvoicePdf, createInvoicePdf } from '../utils/invoiceHtml';
+import { buildInvoiceHtml, printInvoiceHtml, downloadInvoicePdf, createInvoicePdf } from '../utils/invoiceHtml';
 import { getNextInvoiceNumber } from '../utils/invoiceNumber';
 import { clearInvoicePrefill, peekInvoicePrefill, resolveInvoiceClientData } from '../utils/invoicePrefill';
 import { authenticatedFetch } from '../utils/authenticatedFetch';
@@ -2831,54 +2833,6 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   }
  };
 
- // Print helper for invoice preview
- const handlePrintPreview = () => {
- if (!previewInvoice) {
-  window.print();
-  return;
- }
-
- const invoiceTransactionIds = new Set(
-  previewInvoice.items.flatMap(item => [item.pendingTxId, item.id]).filter((id): id is string => Boolean(id))
- );
- const linkedTransactions = transactions.filter(tx =>
-  tx.invoiceId === previewInvoice.id || invoiceTransactionIds.has(tx.id)
- );
- const paidTransactions = linkedTransactions.filter(tx => tx.status === 'paid');
- const paidAmount = paidTransactions.reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
- const isPaid = previewInvoice.status === 'paid' || (
-  linkedTransactions.length > 0 &&
-  linkedTransactions.every(tx => tx.status === 'paid') &&
-  paidAmount + 0.005 >= Number(previewInvoice.total || 0)
- );
- const dueDate = paidTransactions.map(tx => tx.date).filter(Boolean).sort((a, b) => b.localeCompare(a))[0] || previewInvoice.dueDate;
- const html = buildInvoiceHtml(resolveInvoiceClientData(previewInvoice, contacts), {
- paymentDetails:stripeFinanceOverview?.paymentDetails,
-  transactions,
-  isPaid,
-  dueDate,
-  bank: {
-   beneficiary: bankBeneficiary,
-   iban: paymentDetails,
-   swift: bankSwift,
-   correspondentBic: bankCorrespondentBic,
-   nameAddress: bankNameAddress
-  }
- });
- const printWindow = window.open('', '_blank');
- if (!printWindow) {
-  alert('El navegador ha bloqueado la ventana de impresión. Permite las ventanas emergentes e inténtalo de nuevo.');
-  return;
- }
- printWindow.document.open();
- printWindow.document.write(html);
- printWindow.document.close();
- printWindow.addEventListener('load', () => {
-  printWindow.focus();
-  printWindow.print();
- }, { once: true });
- };
-
  // Convert a transaction (cobro) directly into a detailed draft / paid invoice
  const handleCreateInvoiceFromTransaction = (tx: FinanceTransaction) => {
  setIsEditingInv(false);
@@ -2989,8 +2943,9 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   finally {setInvoiceBatch(null);}
  };
 
- const handleDownloadInvoiceHtml = async (inv: Invoice, asBlob = false) => {
- const filename = `Factura_${inv.id}_${inv.clientName.replace(/\s+/g, '_')}.pdf`;
+ const handleDownloadInvoiceHtml = async (inv: Invoice, asBlob = false, print = false) => {
+ try {
+ const filename = `Factura_${inv.id}_${(inv.clientName || 'Cliente').replace(/\s+/g, '_')}.pdf`;
  const invoiceTransactionIds = new Set(
   inv.items.flatMap(item => [item.pendingTxId, item.id]).filter((id): id is string => Boolean(id))
  );
@@ -3006,330 +2961,6 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  );
  const effectiveDueDate = paidTransactions.map(tx => tx.date).filter(Boolean).sort((a, b) => b.localeCompare(a))[0] || inv.dueDate;
  
- const legacyHtmlContent = `<!DOCTYPE html>
-<html lang="es">
-<head>
- <meta charset="UTF-8">
- <title>Factura ${inv.id} - ${inv.clientName}</title>
- <style>
- body {
-  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  color: #262626;
-  margin: 0;
-  padding: 40px;
-  line-height: 1.6;
-  background-color: #f5f5f4;
- }
- .invoice-card {
-  max-width: 794px;
-  margin: 0 auto;
-  background: #ffffff;
-  padding: 50px;
-  border: 1px solid #e7e5e4;
-  box-shadow: 0 18px 50px rgba(28,25,23,0.08);
- }
- .header-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 40px;
- }
- .company-title {
-  font-size: 18px;
-  font-weight: 850;
-  color: #171717;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  margin: 0;
- }
- .company-sub {
-  font-size: 11px;
-  color: #64748b;
-  margin-top: 5px;
-  line-height: 1.5;
- }
- .invoice-title-block {
-  text-align: right;
- }
- .invoice-label {
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: #171717;
- }
- .invoice-number {
-  font-size: 20px;
-  font-weight: 900;
-  color: #0f172a;
-  margin: 2px 0;
- }
- .invoice-dates {
-  font-size: 11px;
-  color: #64748b;
-  font-family: monospace;
- }
- .stakeholders {
-  display: table;
-  width: 100%;
-  margin-bottom: 40px;
- }
- .stakeholder-column {
-  display: table-cell;
-  width: 50%;
-  vertical-align: top;
- }
- .stakeholder-box {
-  margin-right: 15px;
-  padding: 20px;
-  background: #fafafa;
-  border: 1px solid #e5e5e5;
-  border-radius: 14px;
- }
- .stakeholder-box.recipient {
-  margin-right: 0;
-  margin-left: 15px;
- }
- .box-title {
-  font-size: 9px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #64748b;
-  margin: 0 0 6px 0;
-  font-weight: bold;
- }
- .box-name {
-  font-size: 13px;
-  font-weight: 700;
-  color: #0f172a;
-  margin: 0 0 4px 0;
- }
- .box-detail {
-  font-size: 11px;
-  color: #475569;
-  margin: 0;
-  line-height: 1.5;
- }
- .items-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 30px;
- }
- .items-table th {
-  background: #ffffff;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #8a7031;
-  padding: 12px;
-  text-align: left;
-  border-bottom: 2px solid #e2e8f0;
- }
- .items-table td {
-  padding: 14px 12px;
-  font-size: 12px;
-  color: #334155;
-  border-bottom: 1px solid #f1f5f9;
- }
- .items-table td.qty {
-  text-align: center;
- }
- .items-table td.price, .items-table td.total {
-  text-align: right;
-  font-family: monospace;
- }
- .totals-block {
-  float: right;
-  width: 300px;
-  margin-bottom: 40px;
- }
- .totals-table {
-  width: 100%;
-  border-collapse: collapse;
- }
- .totals-table td {
-  padding: 6px 0;
-  font-size: 12px;
-  color: #64748b;
- }
- .totals-table td.value {
-  text-align: right;
-  font-family: monospace;
- }
- .totals-table tr.grand-total td {
-  font-size: 15px;
-  font-weight: 800;
-  color: #0f172a;
-  padding-top: 12px;
-  border-top: 1px solid #e2e8f0;
- }
- .totals-table tr.grand-total td.value {
-  color: #0f172a;
- }
- .clear {
-  clear: both;
- }
- .bank-box {
-  background: #fafafa;
-  border: 1px dashed #d6d3d1;
-  border-radius: 12px;
-  padding: 20px;
-  font-size: 11px;
-  color: #525252;
-  margin-bottom: 30px;
- }
- .bank-title {
-  font-weight: 700;
-  font-size: 12px;
-  margin: 0 0 12px 0;
-  color: #8a7031;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
- }
- .bank-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px 20px;
- }
- .bank-item-title {
-  color: #92400e;
-  font-weight: 600;
- }
- .bank-item-val {
-  font-weight: bold;
-  color: #1e1b4b;
-  font-family: monospace;
- }
- .notes-box {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 16px;
-  font-size: 11px;
-  color: #475569;
-  margin-bottom: 40px;
- }
- .notes-title {
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin-bottom: 6px;
-  color: #1e293b;
- }
- .footer {
-  text-align: center;
-  border-top: 1px solid #e2e8f0;
-  padding-top: 20px;
-  font-size: 9px;
-  color: #94a3b8;
-  font-family: monospace;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  line-height: 1.5;
- }
- </style>
-</head>
-<body>
- <div class="invoice-card">
- <table class="header-table">
-  <tr>
-  <td style="vertical-align: top;">
-   <h1 class="company-title">${inv.issuerBrand || DEFAULT_INVOICE_ISSUER.brand}</h1>
-   <div class="company-sub">
-   ${inv.issuerName || DEFAULT_INVOICE_ISSUER.name}<br>
-   ${(inv.issuerTaxId || DEFAULT_INVOICE_ISSUER.taxId).startsWith('Licencia') ? '' : 'NIF/DNI: '}${inv.issuerTaxId || DEFAULT_INVOICE_ISSUER.taxId}<br>
-   ${inv.issuerAddress || DEFAULT_INVOICE_ISSUER.address}
-   <br>${inv.issuerEmail || DEFAULT_INVOICE_ISSUER.email}
-   </div>
-  </td>
-  <td class="invoice-title-block" style="vertical-align: top;">
-   <span class="invoice-label">Factura</span>
-   <div class="invoice-number">${inv.id}</div>
-   <div class="invoice-dates">
-   Fecha de Emisión: ${inv.date}<br>
-   Fecha de Vence: ${inv.dueDate}
-   </div>
-  </td>
-  </tr>
- </table>
-
- <div class="stakeholders">
-  <div class="stakeholder-column">
-  <div class="stakeholder-box">
-   <div class="box-title">Emisor (Proveedor)</div>
-   <div class="box-name">${inv.issuerName || DEFAULT_INVOICE_ISSUER.name}</div>
-   <div class="box-detail">
-   ${(inv.issuerTaxId || DEFAULT_INVOICE_ISSUER.taxId).startsWith('Licencia') ? '' : 'NIF/DNI: '}${inv.issuerTaxId || DEFAULT_INVOICE_ISSUER.taxId}<br>
-   ${inv.issuerAddress || DEFAULT_INVOICE_ISSUER.address}<br>
-   ${inv.issuerBrand || DEFAULT_INVOICE_ISSUER.brand}<br>
-   ${inv.issuerEmail || DEFAULT_INVOICE_ISSUER.email}
-   </div>
-  </div>
-  </div>
-  <div class="stakeholder-column">
-  <div class="stakeholder-box recipient">
-   <div class="box-title">Cliente (Receptor)</div>
-    <div class="box-name">${inv.clientName}</div>
-    <div class="box-detail">
-    CIF/NIF/DNI: ${inv.clientTaxId || 'No indicado'}<br>
-    Dirección fiscal: ${inv.clientAddress || 'No indicada'}<br>
-    Email: ${inv.clientEmail}<br>
-   ID Cliente CRM: ${inv.clientId || 'Inscripción Directa'}
-   </div>
-  </div>
-  </div>
- </div>
-
- <table class="items-table">
-  <thead>
-  <tr>
-   <th>Descripción del Servicio</th>
-   <th style="text-align: center; width: 60px;">Cant.</th>
-   <th style="text-align: right; width: 120px;">Precio Unit.</th>
-   <th style="text-align: right; width: 120px;">Total</th>
-  </tr>
-  </thead>
-  <tbody>
-  ${inv.items.map(it => `
-   <tr>
-   <td><strong>${it.description}</strong></td>
-   <td class="qty">${it.quantity}</td>
-   <td class="price">${it.unitPrice.toLocaleString('es-ES', { minimumFractionDigits: 2 })} €</td>
-   <td class="total">${it.total.toLocaleString('es-ES', { minimumFractionDigits: 2 })} €</td>
-   </tr>
-  `).join('')}
-  </tbody>
- </table>
-
- <div class="totals-block">
-  <table class="totals-table">
-  <tr>
-   <td>Subtotal Neto</td>
-   <td class="value">${inv.subtotal.toLocaleString('es-ES', { minimumFractionDigits: 2 })} €</td>
-  </tr>
-  <tr>
-   <td>IVA (${inv.taxPercentage}%)</td>
-   <td class="value">${inv.taxAmount.toLocaleString('es-ES', { minimumFractionDigits: 2 })} €</td>
-  </tr>
-  <tr class="grand-total">
-   <td>TOTAL FACTURA</td>
-   <td class="value">${inv.total.toLocaleString('es-ES', { minimumFractionDigits: 2 })} €</td>
-  </tr>
-  </table>
- </div>
- <div class="clear"></div>
-
- ${inv.notes ? `
-  <div class="notes-box">
-  <div class="notes-title">Notas de Facturación</div>
-  <p style="margin: 0; white-space: pre-wrap;">${inv.notes}</p>
-  </div>
- ` : ''}
-
- </div>
-</body>
-</html>`;
- void legacyHtmlContent;
  const htmlContent = buildInvoiceHtml(resolveInvoiceClientData(inv, contacts), {
  paymentDetails:stripeFinanceOverview?.paymentDetails,
   transactions,
@@ -3344,6 +2975,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   }
  });
 
+ if (print) return await printInvoiceHtml(htmlContent);
  if (asBlob) return createInvoicePdf(htmlContent, filename);
  await downloadInvoicePdf(htmlContent, filename);
 
@@ -3354,6 +2986,10 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   if (label) label.textContent = `Descargada factura ${inv.id} correctamente.`;
   toast.classList.remove('opacity-0');
   setTimeout(() => toast.classList.add('opacity-0'), 3500);
+ }
+ } catch (error) {
+  if (asBlob) throw error;
+  window.alert(error instanceof Error ? error.message : 'No se pudo preparar la factura.');
  }
  };
 
@@ -3540,6 +3176,18 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
  });
  const currentForecast = forecastMonths[0];
  const remainingIncomeAED = currentForecast.pendingTotal + currentForecast.recurringTotal;
+ const summaryMonth=dubaiDate.slice(0,7);
+ const funds=React.useMemo(()=>monthlyFunds(summaryMonth,transactions,contacts,getRankableCommercials(comercialesList),
+  paymentAgenda.excluded,exchangeRates,reportCurrency,[
+   {amount:wioState.balanceAED??NaN,currency:'AED'}, {amount:cashBalance,currency:'EUR'}, ...(stripeFunds?.available||[])
+  ]),[summaryMonth,transactions,contacts,comercialesList,paymentAgenda.excluded,exchangeRates,reportCurrency,wioState.balanceAED,cashBalance,stripeFunds]);
+ const teamStatus=syncStatus==='syncing'?'Cargando…':syncStatus==='synced'?'':'Sin actualizar';
+ const accountStatus=teamStatus||(wioState.balanceAED===null?'Conciliar Wio':stripeFundsError?'Revisar Stripe':!stripeFunds?'Cargando…':'');
+ const incomeLabel=(amount:number)=>{
+  if(!paymentAgenda.updated) return paymentAgenda.error?'Sin actualizar':'Cargando…';
+  const converted=convertCurrency(amount,'AED',reportCurrency,exchangeRates);
+  return converted===null||!Number.isFinite(converted)?'Falta conversión':new Intl.NumberFormat('es-ES',{style:'currency',currency:reportCurrency,currencyDisplay:'code'}).format(converted);
+ };
  const selectedForecast = forecastMonths.find(month => month.key === forecastMonth) || forecastMonths[0];
  const quickServiceClients = contacts
   .filter(contact => contact.status === 'Client' && !contact.archived)
@@ -3559,16 +3207,14 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   {/* Page Header */}
   <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-white/5 pb-4">
   <div className="text-left">
-   <div className="flex flex-wrap items-center gap-2.5">
-   <div>
-    <span className="text-[9px] font-black uppercase tracking-[.24em] text-cyan-300">Tu negocio, en orden</span>
-    <h2 className="mt-0.5 text-2xl font-black tracking-tight text-transparent bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text">
-     Finanzas
-    </h2>
-   </div>
-   
-   <label>Divisa del resumen <select value={reportCurrency} onChange={e=>setReportCurrency(e.target.value)}>{CURRENCIES.map(c=><option key={c}>{c}</option>)}</select></label>
-   <small>Conversión orientativa{exchangeRates?` · ${exchangeRates.date.slice(0,10)}`:''} · <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">ExchangeRate-API</a></small>
+   <div className="funds-tools">
+    <h2 className="text-2xl font-black tracking-tight">Finanzas</h2>
+    <select aria-label="Divisa del resumen" value={reportCurrency} onChange={e=>setReportCurrency(e.target.value)}>
+     {CURRENCIES.map(c=><option key={c}>{c}</option>)}
+    </select>
+    <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer" title="Conversión orientativa · ExchangeRate-API">
+     {exchangeRates?'Cambio · '+exchangeRates.date.slice(0,10):'ExchangeRate-API'}
+    </a>
    {exchangeError&&<p role="alert">{exchangeError}</p>}
    {/* Sync status indicator */}
    {syncStatus === 'syncing' ? (
@@ -3644,11 +3290,15 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
   </div>
   </div>
 
-  <section className="finance-simple-summary" aria-label="Resumen de este mes">
-   <button onClick={() => { setForecastMonth(forecastMonths[0].key); setActiveTab('forecast'); }}><span>Cobrado este mes</span><strong>{summaryAED(forecastMonths[0].paidTotal)}</strong><small>Ingresos confirmados</small></button>
-   <button onClick={() => { setForecastMonth(forecastMonths[0].key); setActiveTab('forecast'); }}><span>Por cobrar este mes</span><strong>{summaryAED(remainingIncomeAED)}</strong><small>Pendientes + cuotas previstas</small></button>
-   <button onClick={() => setActiveTab('forecast')}><span>Previsión del mes</span><strong>{summaryAED(forecastMonths[0].total)}</strong><small>Cobrado + previsto · {forecastCurrency}</small></button>
-  </section>
+  <FinanceHighlights funds={funds} month={summaryMonth} currency={reportCurrency}
+   teamStatus={teamStatus} accountStatus={accountStatus}
+   expenseStatus={teamStatus||(paymentAgenda.exclusionsReady?'':paymentAgenda.loading?'Cargando…':'Sin actualizar')}
+   income={[currentForecast.paidTotal,remainingIncomeAED,currentForecast.total].map(incomeLabel)}
+   open={target=>{
+    if(target==='forecast'){setForecastMonth(summaryMonth);setActiveTab('forecast');}
+    else if(target==='expenses')setActiveTab('expenses');
+    else {setTeamSection(target);setActiveTab('comerciales');}
+   }}/>
   {syncStatus === 'error' && <p role="alert" className="rounded-xl border border-rose-400/30 p-4 text-sm text-rose-400">No se han podido sincronizar las finanzas. Comprueba la conexión antes de registrar cambios.</p>}
   {/* Navigation Inside Finance Module */}
   <div className="finance-tabs-shell flex flex-col gap-3 border-b border-white/5 pb-3 pt-2 lg:flex-row lg:items-center lg:justify-between">
@@ -4995,8 +4645,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
       <button
        onClick={(e) => {
        e.stopPropagation();
-       setPreviewInvoice(inv);
-       setTimeout(handlePrintPreview, 0);
+       void handleDownloadInvoiceHtml(inv, false, true);
        }}
        className="bg-emerald-600/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-[9px] font-extrabold py-1.5 px-3 rounded-xl cursor-pointer transition active:scale-95 duration-200"
       >
@@ -6303,7 +5952,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
      <span>Descargar Factura (PDF)</span>
     </button>
     <button
-     onClick={handlePrintPreview}
+     onClick={() => handleDownloadInvoiceHtml(previewInvoice, false, true)}
      className="hidden cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-white/10 md:flex"
     >
      <Printer className="w-3.5 h-3.5" />

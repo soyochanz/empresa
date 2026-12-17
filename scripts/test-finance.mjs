@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const tests = [
  'test-stripe-agenda.ts',
- 'test-payroll-ledger.ts',
+ 'test-payroll-ledger.ts', 'test-monthly-funds.ts',
  'test-wio-treasury.ts', 'test-forecast-aed.ts',
  'test-company-fiscal-profile.ts',
  'test-future-installments.ts',

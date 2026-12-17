@@ -1,3 +1,4 @@
+import {isAccountingStaff} from './staffAccess';
 import { REGISTERED_USERS } from '../mockData';
 
 const normalizeEmail = (value?: string | null) => (value || '').trim().toLowerCase();
@@ -14,7 +15,7 @@ const authorizedAdminEmails = new Set([
 
 const authorizedAdminIds = new Set(REGISTERED_USERS.map(user => user.id).filter(Boolean));
 
-export const isAuthorizedAdminUser = (user?: { id: string; email?: string | null } | null): boolean => {
+export const isAuthorizedAdminUser = (user?: { id: string; email?: string | null; email_confirmed_at?: string; app_metadata?: Record<string,unknown> } | null): boolean => {
  if (!user) return false;
- return authorizedAdminIds.has(user.id) || authorizedAdminEmails.has(normalizeEmail(user.email));
+ return isAccountingStaff(user) || authorizedAdminIds.has(user.id) || authorizedAdminEmails.has(normalizeEmail(user.email));
 };

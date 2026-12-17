@@ -1,3 +1,4 @@
+import {accountingScreens} from '../utils/staffAccess';
 import { useEffect, useRef, useState } from 'react';
 import { LayoutDashboard, UsersRound, CalendarDays, Receipt, FolderKanban, BriefcaseBusiness, ChevronDown, Building2, PhoneCall, Megaphone, Code2, Utensils, ScrollText, Mail, NotebookPen, ExternalLink, Home, LogOut, Grid2X2 } from 'lucide-react';
 import type { Screen } from '../types';
@@ -29,7 +30,7 @@ const tools = [
  ['Make','https://www.make.com/en/login','/tools/make.svg'],
  ['Render','https://dashboard.render.com/','/tools/render.svg'],
 ];
-export default function WorkspaceNavigation({currentScreen,onNavigate,onLogout}:{currentScreen:Screen;onNavigate:(screen:Screen,transition:'none')=>void;onLogout:()=>void}) {
+export default function WorkspaceNavigation({currentScreen,onNavigate,onLogout,accountingStaff=false}:{accountingStaff?:boolean;currentScreen:Screen;onNavigate:(screen:Screen,transition:'none')=>void;onLogout:()=>void}) {
  const [open,setOpen]=useState<'more'|'tools'|null>(null);
  const root=useRef<HTMLElement>(null);
  useEffect(()=>{setOpen(null);},[currentScreen]);
@@ -41,12 +42,12 @@ export default function WorkspaceNavigation({currentScreen,onNavigate,onLogout}:
  },[open]);
  const go=(screen:Screen)=>{onNavigate(screen,'none');setOpen(null);};
  return <nav ref={root} className="workspace-navigation" aria-label="Navegación del espacio de trabajo">
-  <div className="workspace-primary">{primary.map(({screen,label,icon:Icon})=><button key={screen} onClick={()=>go(screen)} aria-current={currentScreen===screen?'page':undefined}><Icon size={16}/>{label}</button>)}
+  <div className="workspace-primary">{primary.filter(item=>!accountingStaff||accountingScreens.has(item.screen)).map(({screen,label,icon:Icon})=><button key={screen} onClick={()=>go(screen)} aria-current={currentScreen===screen?'page':undefined}><Icon size={16}/>{label}</button>)}
   <div className="workspace-menu-anchor"><button aria-expanded={open==='more'} aria-controls="workspace-more" onClick={()=>setOpen(open==='more'?null:'more')} data-active={secondary.some(item=>item.screen===currentScreen)}><Grid2X2 size={16}/>Más<ChevronDown size={13}/></button>
-   {open==='more'&&<div id="workspace-more" className="workspace-dropdown"><p>Todo tu espacio</p>{secondary.map(({screen,label,icon:Icon})=><button key={screen} onClick={()=>go(screen)} aria-current={currentScreen===screen?'page':undefined}><Icon size={16}/>{label}</button>)}<div className="workspace-menu-divider"/><button onClick={()=>go('landing')}><Home size={16}/>Abrir web</button><button onClick={onLogout}><LogOut size={16}/>Cerrar sesión</button></div>}
+   {open==='more'&&<div id="workspace-more" className="workspace-dropdown"><p>Todo tu espacio</p>{secondary.filter(item=>!accountingStaff||accountingScreens.has(item.screen)).map(({screen,label,icon:Icon})=><button key={screen} onClick={()=>go(screen)} aria-current={currentScreen===screen?'page':undefined}><Icon size={16}/>{label}</button>)}<div className="workspace-menu-divider"/><button onClick={()=>go('landing')}><Home size={16}/>Abrir web</button><button onClick={onLogout}><LogOut size={16}/>Cerrar sesión</button></div>}
   </div></div>
-  <div className="workspace-menu-anchor"><button aria-expanded={open==='tools'} aria-controls="workspace-tools" onClick={()=>setOpen(open==='tools'?null:'tools')}><Grid2X2 size={16}/>Herramientas<ChevronDown size={13}/></button>
+  {!accountingStaff && <div className="workspace-menu-anchor"><button aria-expanded={open==='tools'} aria-controls="workspace-tools" onClick={()=>setOpen(open==='tools'?null:'tools')}><Grid2X2 size={16}/>Herramientas<ChevronDown size={13}/></button>
   {open==='tools'&&<div id="workspace-tools" className="workspace-dropdown workspace-tools"><p>Herramientas conectadas</p>{tools.map(([name,href,logo])=><a key={name} href={href} target="_blank" rel="noopener noreferrer"><img src={logo} alt=""/>{name}<ExternalLink size={12}/></a>)}<button onClick={()=>go('bites')}><Utensils size={16}/>Bites</button><button onClick={()=>go('marketing')}><Megaphone size={16}/>Growth</button></div>}
-  </div>
+  </div>}
  </nav>;
 }

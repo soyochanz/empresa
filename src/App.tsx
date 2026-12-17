@@ -1,4 +1,5 @@
 import PanelLoader from './components/PanelLoader';
+import {isAccountingStaff, accountingScreens} from './utils/staffAccess';
 import {buildPaymentSchedule,isNonCustomerIncome} from './utils/paymentSchedule';
 import {isOpenClientCharge} from './utils/clientBalance';
 import { authenticatedFetch } from './utils/authenticatedFetch';
@@ -254,7 +255,7 @@ export default function App() {
  });
 
  // Authentication state
- const [currentUser, setCurrentUser] = useState<{ id: string | null; email: string; name: string } | null>(null);
+ const [currentUser, setCurrentUser] = useState<{ id: string | null; email: string; name: string; accountingStaff?: boolean } | null>(null);
  const [authReady, setAuthReady] = useState(false);
 
  // Persistence Engine Database State (with standard fallback to empty arrays)
@@ -1250,9 +1251,10 @@ export default function App() {
   sessionStorage.removeItem('agency_user');
  };
 
- const applyAdminSession = (user: { id: string; email?: string | null; user_metadata?: Record<string, any> }) => {
+ const applyAdminSession = (user: { id: string; email?: string | null; user_metadata?: Record<string, any>; app_metadata?: Record<string, unknown>; email_confirmed_at?: string }) => {
   if (!isAuthorizedAdminUser(user)) return false;
   const verifiedUser = {
+  accountingStaff: isAccountingStaff(user),
   id: user.id,
   email: user.email || '',
   name: user.user_metadata?.name || user.email?.split('@')[0] || 'Agency Member'
@@ -1286,7 +1288,7 @@ export default function App() {
 
   const currentPath = window.location.pathname || '';
   if (currentPath === '/acceso' || currentPath === '/login') {
-   navigateTo('dashboard', 'none');
+   navigateTo(isAccountingStaff(session.user) ? 'crm' : 'dashboard', 'none');
   }
   } catch (error) {
   console.warn('No se pudo validar la sesión administrativa guardada.');
@@ -1304,7 +1306,7 @@ export default function App() {
   if (session?.user && isAuthorizedAdminUser(session.user)) {
   applyAdminSession(session.user);
   const currentPath = window.location.pathname || '/';
-  if (currentPath === '/acceso' || currentPath === '/login') navigateTo('dashboard', 'none');
+  if (currentPath === '/acceso' || currentPath === '/login') navigateTo(isAccountingStaff(session.user) ? 'crm' : 'dashboard', 'none');
   } else if (event === 'SIGNED_OUT' || session?.user) {
   clearAdminSession();
   sessionStorage.removeItem('agency_current_screen');
@@ -1340,7 +1342,7 @@ export default function App() {
  }, [currentScreen]);
 
  // Handle active signIn from login screen
- const handleSignInAndNavigate = (sessionUser?: { id: string | null; email: string; name: string }) => {
+ const handleSignInAndNavigate = (sessionUser?: { id: string | null; email: string; name: string; accountingStaff?: boolean }) => {
  if (sessionUser) {
   setCurrentUser(sessionUser);
   sessionStorage.setItem('agency_user', JSON.stringify(sessionUser));
@@ -1348,7 +1350,7 @@ export default function App() {
   // Business data is always hydrated from Supabase, including legacy admin sessions.
   syncWithSupabase(sessionUser.id || undefined);
  }
- navigateTo('dashboard', 'push');
+ navigateTo(sessionUser?.accountingStaff ? 'crm' : 'dashboard', 'push');
  };
 
  // Handle logging out from the application
@@ -1371,6 +1373,7 @@ export default function App() {
  // Main navigation handles with transition controls
  const navigateTo = (target: Screen, transition: 'none' | 'push' | 'push_back') => {
  setTransitionType(transition);
+ if (currentUser?.accountingStaff && target !== 'landing' && target !== 'acceso' && !accountingScreens.has(target)) target = 'crm';
  const targetPath = getPathFromScreen(target);
  if (window.location.pathname !== targetPath) {
   window.history.pushState({}, '', targetPath);
@@ -1937,6 +1940,7 @@ export default function App() {
 
  // Helper screen selector matches
  const renderScreen = (screen: Screen) => {
+ if (currentUser?.accountingStaff && screen !== 'landing' && screen !== 'acceso' && !accountingScreens.has(screen)) screen = 'crm';
  switch (screen) {
   case 'dashboard':
   return (
@@ -2303,10 +2307,10 @@ export default function App() {
      <Bell className="h-4 w-4" />
      {unreadCount > 0 && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-cyan-300" />}
     </button>
-    <div className="workspace-account"><span>{currentUser?.name?.slice(0,2).toUpperCase() || 'AL'}</span><div><strong>{currentUser?.name || 'Equipo Althera'}</strong><small>Administrador</small></div></div>
+    <div className="workspace-account"><span>{currentUser?.name?.slice(0,2).toUpperCase() || 'AL'}</span><div><strong>{currentUser?.name || 'Equipo Althera'}</strong><small>{currentUser?.accountingStaff ? 'Gestión · CRM y contabilidad' : 'Administrador'}</small></div></div>
    </div>
   </header>
-  <WorkspaceNavigation currentScreen={currentScreen} onNavigate={navigateTo} onLogout={handleSignOutUser}/>
+  <WorkspaceNavigation accountingStaff={currentUser?.accountingStaff} currentScreen={currentScreen} onNavigate={navigateTo} onLogout={handleSignOutUser}/>
 
   {!septemberGoalDismissed && (
    <details className="workspace-objective mx-4 mt-3 rounded-2xl border border-amber-300/20 bg-gradient-to-r from-amber-300/[0.13] to-violet-300/[0.07] px-4 py-2.5 text-xs shadow-lg shadow-amber-950/20 lg:mx-7">

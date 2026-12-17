@@ -4,6 +4,7 @@ import {buildPaymentSchedule,buildMonthlyPaymentActivity,buildPaymentMaster,type
 import {adaptBitesPayments} from '../utils/bitesPayments';
 import type {FinanceTransaction,ClientContact} from '../types';
 export function usePaymentSchedule(enabled:boolean,transactions:FinanceTransaction[],contacts:ClientContact[]){
+ const [exclusionsReady,setExclusionsReady]=useState(false);
  const [invoices,setInvoices]=useState<AgendaInvoice[]>([]),[plans,setPlans]=useState<PaymentPlan[]>([]),[excluded,setExcluded]=useState<string[]>([]);
  const lastBites=useRef<any>(null);
  const [error,setError]=useState(''),[loading,setLoading]=useState(false),[updated,setUpdated]=useState(''),[version,setVersion]=useState(0);
@@ -13,6 +14,7 @@ export function usePaymentSchedule(enabled:boolean,transactions:FinanceTransacti
   const [stripe,bites,hidden]=await Promise.allSettled([read('/api/stripe/finance-overview'),read('/api/bites/overview'),read('/api/finance/forecast-exclusions')]);
   if(active){
    const warnings:string[]=[];
+   setExclusionsReady(hidden.status==='fulfilled');
    if(hidden.status==='fulfilled')setExcluded(hidden.value.keys||[]);else warnings.push('No se pudieron actualizar las exclusiones.');
    if(bites.status==='fulfilled')lastBites.current=bites.value;
    if(stripe.status==='fulfilled'&&Array.isArray(stripe.value.activeSubscriptions)){
@@ -36,5 +38,5 @@ export function usePaymentSchedule(enabled:boolean,transactions:FinanceTransacti
  const master=useMemo(()=>buildPaymentMaster(projected,history,excluded),[projected,history,excluded]);
  const payments=master.filter(p=>!p.excluded&&p.state!=='paid'&&!p.historical);
  const activity=master.filter(p=>!p.excluded&&p.historical);
- return {payments,activity,master,plans,error,loading,updated,refresh:()=>setVersion(v=>v+1)};
+ return {payments,activity,master,plans,excluded,exclusionsReady,error,loading,updated,refresh:()=>setVersion(v=>v+1)};
 }

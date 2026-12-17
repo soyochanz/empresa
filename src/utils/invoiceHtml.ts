@@ -93,7 +93,7 @@ export const buildInvoiceHtml = (invoice: Invoice, options: InvoiceHtmlOptions =
  <title>Factura ${escapeHtml(invoice.id)} - ${escapeHtml(invoice.clientName)}</title>
  <style>
   @page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;background:#fff;color:#334155;font-family:Arial,Helvetica,sans-serif;line-height:1.55}
-  .invoice{display:flex;flex-direction:column;width:209mm;height:296mm;margin:0 auto;padding:14mm 16mm;background:#fff;overflow:hidden}
+  .invoice{display:flex;flex-direction:column;width:209mm;min-height:296mm;margin:0 auto;padding:14mm 16mm;background:#fff;overflow:visible}
   .header{display:flex;justify-content:space-between;gap:30px;padding-bottom:20px;border-bottom:1px solid #e2e8f0}.logo{display:block;width:auto;height:62px;max-width:145px;object-fit:contain;object-position:left center}
   .brand{margin-top:8px;font-size:11px;color:#64748b}.invoice-meta{text-align:right}.eyebrow{font-size:10px;font-weight:800;letter-spacing:.12em;color:#b68a24}.number{font-size:22px;font-weight:900;color:#0f172a}
   .dates{margin-top:8px;font:11px/1.6 monospace;color:#64748b}.status{display:inline-flex;align-items:center;margin-top:10px;padding:5px 11px;border:1px solid transparent;border-radius:999px;font-size:9px;font-weight:800;letter-spacing:.08em}
@@ -106,14 +106,14 @@ export const buildInvoiceHtml = (invoice: Invoice, options: InvoiceHtmlOptions =
   .footer{margin-top:auto;padding-top:14px;border-top:1px solid #e2e8f0;text-align:center;font-size:10px;color:#64748b}
   .header,.parties,.box,.items tr,.totals,.footer{break-inside:avoid;page-break-inside:avoid}
   @media screen and (max-width:800px){.invoice{width:100%;height:auto;min-height:100vh;padding:25px;overflow:visible}.header,.parties{display:block}.invoice-meta{text-align:left;margin-top:25px}.parties .box{margin-top:12px}}
-  @media print{html,body{width:210mm;height:297mm;overflow:hidden}.invoice{width:209mm;height:296mm;padding:14mm 16mm;overflow:hidden}}
+  @media print{html,body{width:210mm;height:auto;overflow:visible}.invoice{display:block;overflow:visible}.footer{margin-top:24px}}
  </style>
 </head>
 <body>
  <main class="invoice">
   <header class="header">
    <div>
-    <img class="logo" src="https://czyrolmczcwtexxgxzrg.supabase.co/storage/v1/object/public/webs/althera_logo_transparente.png" alt="Althera Solutions">
+    <img class="logo" src="/althera-logo-transparent.png" alt="Althera Solutions">
     <div class="brand">${escapeHtml(issuer.brand)} · ${escapeHtml(issuer.email)}</div>
    </div>
    <div class="invoice-meta">
@@ -137,10 +137,44 @@ export const buildInvoiceHtml = (invoice: Invoice, options: InvoiceHtmlOptions =
 </html>`;
 };
 
-export const createInvoicePdf = async (html: string, filename: string): Promise<Blob> => {
+function validateExport(html: string) {
  if (html.includes('data-invoice-invalid="true"')) {
-  throw new Error('Los importes de la factura no cuadran. Revisa sus conceptos antes de descargarla.');
+  throw new Error('Los importes de la factura no cuadran. Revisa sus conceptos antes de imprimirla o descargarla.');
  }
+}
+
+// Print only the selected invoice. Subscribe before navigation, even for cached assets.
+export async function printInvoiceHtml(html: string): Promise<void> {
+ validateExport(html);
+ const frame = document.createElement('iframe');
+ frame.title = 'Impresión de factura';
+ frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:900px;height:1180px;border:0';
+ const remove = () => frame.remove();
+ try {
+  await new Promise<void>((resolve, reject) => {
+   const timeout = window.setTimeout(() => reject(new Error('La factura tardó demasiado en cargar.')), 15000);
+   frame.onload = () => {
+    if (!frame.contentDocument?.querySelector('.invoice')) return;
+    clearTimeout(timeout);
+    resolve();
+   };
+   frame.srcdoc = html;
+   document.body.appendChild(frame);
+  });
+  const target = frame.contentWindow;
+  if (!target) throw new Error('No se pudo abrir la factura.');
+  await target.document.fonts.ready;
+  target.addEventListener('afterprint', remove, { once: true });
+  target.print();
+  if (frame.isConnected) window.setTimeout(remove, 120000);
+ } catch (error) {
+  remove();
+  throw error;
+ }
+}
+
+export const createInvoicePdf = async (html: string, filename: string): Promise<Blob> => {
+ validateExport(html);
  const parsed = new DOMParser().parseFromString(html, 'text/html');
  const host = document.createElement('div');
  host.style.position = 'fixed';
