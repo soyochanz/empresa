@@ -31,7 +31,7 @@ export default function ForecastCalendar({month,rows}:{month:string;rows:ReturnT
    <strong>{new Date(day+'T12:00:00').toLocaleDateString('es-ES',{day:'numeric',month:'long'})} · Por cobrar {formatAED(totalAED(selected.filter(p=>p.state!=='paid')))}</strong>
    {!selected.length&&<p>Sin cobros previstos para este día.</p>}
    {selected.map(p=><div key={p.id} className="flex items-center justify-between gap-3 border-t pt-2">
-    <div className="min-w-0 break-words">{p.customer}<small className="block opacity-75">{p.description} · {p.state==='paid'?'✓ Cobrado':p.processing?'Iniciado':p.overdue?'Vencido':'Previsto'}</small></div>
+    <div className="min-w-0 break-words">{p.customer}<small className="block opacity-75">{p.description} · {p.state==='paid'?'✓ Cobrado':p.processing?'Iniciado':p.stripeScheduled?'Programado en Stripe':p.overdue?'Vencido':'Previsto'}</small></div>
     <div className="shrink-0 text-right"><strong>{formatAED(p.amount)}</strong>{p.originalCurrency!=='AED'&&<small className="block">{p.originalAmount} {p.originalCurrency}</small>}</div>
    </div>)}
   </div>

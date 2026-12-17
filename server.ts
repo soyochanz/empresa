@@ -1,3 +1,4 @@
+import {agendaInvoices,agendaTiming} from './api/stripeAgenda';
 import {manualSubscription} from './api/manualSubscription';
 import {applyCard,setupLink,configureCheckout,assertReplaceable,assertPendingSignup} from './api/crmCheckout';
 import {wioPayoutRow,UAE_STRIPE_ACCOUNT} from './api/stripePayoutLedger';
@@ -1674,7 +1675,7 @@ function paymentOrigin(...metadata: any[]): 'instaremoveai' | 'bites' | 'generat
 app.get("/api/stripe/finance-overview", requireAdminAuth, async (_req, res) => {
   try {
     const stripe = getStripe();
-    const [subscriptions, paidInvoices, openInvoices, charges, invoicePayments, completedSessions] = await Promise.all([
+    const [subscriptions, paidInvoices, openInvoices, draftInvoices, charges, invoicePayments, completedSessions] = await Promise.all([
       stripe.subscriptions
         .list({ status: "all", limit: 100, expand: ["data.customer", "data.discounts.source.coupon"] })
         .autoPagingToArray({ limit: 1_000 }),
@@ -1683,6 +1684,9 @@ app.get("/api/stripe/finance-overview", requireAdminAuth, async (_req, res) => {
         .autoPagingToArray({ limit: 10_000 }),
       stripe.invoices
         .list({ status: "open", limit: 100 })
+        .autoPagingToArray({ limit: 10_000 }),
+      stripe.invoices
+        .list({ status: "draft", collection_method: "charge_automatically", limit: 100 })
         .autoPagingToArray({ limit: 10_000 }),
       stripe.charges
         .list({
@@ -1879,10 +1883,10 @@ app.get("/api/stripe/finance-overview", requireAdminAuth, async (_req, res) => {
       activeSubscriptions,
       paymentHistory,
       paymentDetails: details,
-      agendaInvoices: [...paidInvoices, ...openInvoices].map(invoice => ({
+      agendaInvoices: agendaInvoices(paidInvoices, openInvoices, draftInvoices).map(invoice => ({
         id: invoice.id,
         paymentId: latestByInvoice.get(invoice.id)?.intentId,
-        scheduledDate: invoice.lines?.data?.[0]?.period?.start ? new Date(invoice.lines.data[0].period.start*1000).toISOString().slice(0,10) : undefined,
+        cycleStart: invoice.lines?.data?.[0]?.period?.start,
         subscriptionId: getStripeInvoiceSubscriptionId(invoice),
         origin: paymentOrigin(invoice.metadata, (invoice as any).parent?.subscription_details?.metadata, (invoice as any).subscription_details?.metadata, subscriptions.find(s=>s.id===getStripeInvoiceSubscriptionId(invoice))?.metadata),
         packageName: invoice.metadata?.plan || invoice.metadata?.tier || (invoice as any).parent?.subscription_details?.metadata?.plan,
@@ -1890,13 +1894,11 @@ app.get("/api/stripe/finance-overview", requireAdminAuth, async (_req, res) => {
         customerName: invoice.customer_name || "Cliente Stripe",
         customerEmail: invoice.customer_email || "",
         description: invoice.lines?.data?.[0]?.description || "Cobro Stripe",
-        date: new Date(Number(invoice.status === "paid" ? invoice.status_transitions?.paid_at || invoice.created : invoice.due_date || invoice.created) * 1000).toISOString(),
+        ...agendaTiming(invoice, latestByInvoice.get(invoice.id)?.status),
         amount: Number(invoice.status === "paid" ? invoice.amount_paid : invoice.amount_remaining) / 100,
         currency: invoice.currency,
         method: latestByInvoice.get(invoice.id)?.method,
         transactionId: latestByInvoice.get(invoice.id)?.transactionId,
-        processing: invoice.status !== 'paid' && latestByInvoice.get(invoice.id)?.status === 'pending',
-        status: invoice.status === "paid" ? "paid" : latestByInvoice.get(invoice.id)?.status === 'failed' ? "failed" : "pending",
         url: stripeDashboard(invoice, "invoices"),
       })),
       standaloneActivity: charges.flatMap((charge,index) => {

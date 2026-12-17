@@ -5,7 +5,7 @@ import {stripeMethodLabel} from './stripePaymentDetails';
 import type { FinanceTransaction, ClientContact } from '../types';
 import { findRecurringOccurrence, getFinanceRecurrenceDate, isFinanceRecurrenceOccurrenceAllowed, toFinanceDateKey } from './financeRecurrence';
 import { getStripeForecastOccurrences, type ForecastSubscription } from './stripeForecast';
-export interface ScheduledPayment { transitId?:string; id:string; direction?:'income'|'expense'; paymentId?:string; recurring?:boolean; discountApplied?:boolean; scheduledDate?:string; origin?:'instaremoveai'|'bites'|'generateyourcv'; packageName?:string; excluded?:boolean; invoiceId?:string; date:string; customer:string; description:string; amount:number; currency:string; source:'stripe'|'manual'; method:string; overdue:boolean; estimated:boolean; url?:string; awaitingActivation?:boolean; transactionId?:string; subscriptionId?:string; sessionId?:string; clientId?:string; period?:string; count?:number; paymentMethod?:string; person?:string; logo?:string; state?:'paid'|'failed'|'pending'; processing?:boolean; historical?:boolean; renewable?:boolean }
+export interface ScheduledPayment { stripeScheduled?:boolean; transitId?:string; id:string; direction?:'income'|'expense'; paymentId?:string; recurring?:boolean; discountApplied?:boolean; scheduledDate?:string; origin?:'instaremoveai'|'bites'|'generateyourcv'; packageName?:string; excluded?:boolean; invoiceId?:string; date:string; customer:string; description:string; amount:number; currency:string; source:'stripe'|'manual'; method:string; overdue:boolean; estimated:boolean; url?:string; awaitingActivation?:boolean; transactionId?:string; subscriptionId?:string; sessionId?:string; clientId?:string; period?:string; count?:number; paymentMethod?:string; person?:string; logo?:string; state?:'paid'|'failed'|'pending'; processing?:boolean; historical?:boolean; renewable?:boolean }
 export type PaymentPlan = ForecastSubscription & { nextInvoiceAmount?:number; discounts?:ForecastDiscount[]; estimatedAmount?:boolean; origin?:'instaremoveai'|'bites'|'generateyourcv'; packageName?:string; dashboardUrl?:string; stripePlanId?:string; billingType?:string; clientId?:string; concept?:string; customerEmail?:string };
 function canRenewCheckout(tx: FinanceTransaction) {
  return tx.paymentMethod === 'stripe' && (tx.status === 'pending' || tx.status === 'failed') && Boolean(tx.stripeCheckoutSessionId) && !tx.stripeInvoiceId;
@@ -61,14 +61,40 @@ export function resolvePaymentClient(contacts:ClientContact[],id?:string,email?:
  const matches=email?contacts.filter(c=>c.email?.trim().toLowerCase()===email.trim().toLowerCase()):[];
  return matches.length===1?matches[0]:undefined;
 }
-export interface AgendaInvoice {id:string;paymentId?:string;scheduledDate?:string;origin?:'instaremoveai'|'bites'|'generateyourcv'; packageName?:string;method?:string;processing?:boolean;transactionId?:string;subscriptionId?:string;clientId?:string;customerName:string;customerEmail?:string;description:string;date:string;amount:number;currency:string;status:'paid'|'failed'|'pending';url?:string}
+export interface AgendaInvoice {cycleStart?:number;stripeScheduled?:boolean;id:string;paymentId?:string;scheduledDate?:string;origin?:'instaremoveai'|'bites'|'generateyourcv'; packageName?:string;method?:string;processing?:boolean;transactionId?:string;subscriptionId?:string;clientId?:string;customerName:string;customerEmail?:string;description:string;date:string;amount:number;currency:string;status:'paid'|'failed'|'pending';url?:string}
 export function buildMonthlyPaymentActivity(transactions:FinanceTransaction[],invoices:AgendaInvoice[],contacts:ClientContact[],plans:PaymentPlan[],today=new Date(),allHistory=false,direction:'income'|'expense'='income'):ScheduledPayment[]{
  const now=toFinanceDateKey(today),month=now.slice(0,7),result:ScheduledPayment[]=[];
+ const stripeTransactions=new Map<string,FinanceTransaction>();
+ for(const tx of transactions){
+  if(tx.paymentMethod!=='stripe'||!tx.stripeInvoiceId||tx.type!==direction)continue;
+  if(stripeTransactions.get(tx.stripeInvoiceId)?.status!=='paid')stripeTransactions.set(tx.stripeInvoiceId,tx);
+ }
  for(const invoice of direction==='income'?invoices:[]){
   const date=toFinanceDateKey(new Date(invoice.date));if((!allHistory&&((date.slice(0,7)!==month&&!invoice.processing)||date>now))||invoice.amount<0)continue;
   const plan=plans.find(p=>p.id===invoice.subscriptionId);
   const client=resolvePaymentClient(contacts,invoice.clientId||plan?.clientId,invoice.customerEmail||plan?.customerEmail);
-  result.push({id:`invoice:${invoice.id}`,direction,paymentId:invoice.paymentId,scheduledDate:invoice.scheduledDate,recurring:!!invoice.subscriptionId,period:plan?.interval==='year'?'yearly':plan?.interval==='week'?'weekly':'monthly',invoiceId:invoice.id,origin:invoice.origin||plan?.origin,packageName:invoice.packageName||plan?.packageName,subscriptionId:invoice.subscriptionId,date,customer:client?.company||client?.name||invoice.customerName,person:client?.name||invoice.customerName,logo:client?.avatarUrl,clientId:client?.id,description:invoice.description,amount:invoice.amount,currency:invoice.currency.toUpperCase(),source:'stripe',method:stripeMethodLabel(invoice.method),transactionId:invoice.transactionId,processing:invoice.processing,overdue:!invoice.processing&&invoice.status!=='paid'&&date<now,estimated:false,state:invoice.status,historical:true,url:invoice.url});
+  const linked=stripeTransactions.get(invoice.id);
+  // A webhook may already have recorded the payment while the overview is refreshing.
+  const confirmed=linked?.status==='paid'&&invoice.status!=='paid';
+  const customerName=invoice.customerName&&invoice.customerName!=='Cliente Stripe'
+   ?invoice.customerName:plan?.customerName||invoice.customerName;
+  result.push({
+   id:`invoice:${invoice.id}`, direction, paymentId:invoice.paymentId, invoiceId:invoice.id,
+   stripeScheduled:!confirmed&&invoice.stripeScheduled,
+   // Use the same local calendar day as the projected renewal, even across UTC midnight.
+   scheduledDate:invoice.cycleStart?toFinanceDateKey(new Date(invoice.cycleStart*1000)):invoice.scheduledDate,
+   recurring:!!invoice.subscriptionId, subscriptionId:invoice.subscriptionId,
+   period:plan?.interval==='year'?'yearly':plan?.interval==='week'?'weekly':'monthly',
+   origin:invoice.origin||plan?.origin, packageName:invoice.packageName||plan?.packageName,
+   date:confirmed?(linked.paidAt||linked.date).slice(0,10):date,
+   customer:client?.company||client?.name||customerName, person:client?.name||customerName,
+   logo:client?.avatarUrl, clientId:client?.id, description:invoice.description,
+   amount:confirmed?linked.amount:invoice.amount, currency:((confirmed&&linked.currency)||invoice.currency).toUpperCase(),
+   source:'stripe', method:invoice.stripeScheduled&&!invoice.method?'Stripe automático':stripeMethodLabel(invoice.method),
+   transactionId:linked?.id||invoice.transactionId, processing:!confirmed&&invoice.processing,
+   overdue:!confirmed&&!invoice.processing&&invoice.status!=='paid'&&date<now,
+   estimated:false,state:confirmed?'paid':invoice.status,historical:true,url:invoice.url
+  });
  }
  for(const tx of transactions){
   if(direction==='income'&&isNonCustomerIncome(tx))continue;
@@ -101,8 +127,12 @@ export function paymentKey(p:ScheduledPayment):string {
 export function paymentCanBeExcluded(p:ScheduledPayment){return p.state!=='paid'&&!p.processing;}
 export function buildPaymentMaster(payments:ScheduledPayment[],activity:ScheduledPayment[],excluded:string[]=[]):ScheduledPayment[]{
  const rows=new Map<string,ScheduledPayment>();
+ const linkedTransactions=new Set(activity.filter(p=>p.source==='stripe'&&p.invoiceId&&p.transactionId).map(p=>p.transactionId));
  const cycles=new Set(activity.filter(p=>p.subscriptionId).map(p=>`${p.subscriptionId}:${p.scheduledDate||p.date}`));
- payments=payments.filter(p=>!p.subscriptionId||!cycles.has(`${p.subscriptionId}:${p.scheduledDate||p.date}`));
+ payments=payments.filter(p=>{
+  if(p.source==='stripe'&&p.transactionId&&linkedTransactions.has(p.transactionId))return false;
+  return !p.subscriptionId||!cycles.has(`${p.subscriptionId}:${p.scheduledDate||p.date}`);
+ });
  for(const p of [...payments,...activity]){
   const key=paymentKey(p),old=rows.get(key);
   // Confirmed receipts take precedence over projections of the same cycle.
