@@ -1,3 +1,7 @@
+import {ScheduleMethod} from './ClientMethods';
+import {canChangeMethod} from '../utils/methodTarget';
+import {db,invalidateSharedPipelineCache} from '../supabaseClient';
+import type {FinanceTransaction} from '../types';
 import {useExchangeRates} from '../utils/useExchangeRates';
 import {indicativeAED} from '../utils/forecastAED';
 import FutureInstallmentsEditor from './FutureInstallmentsEditor';
@@ -23,13 +27,30 @@ export function PaymentRows({payments,onEdit,onRenew,onMarkPaid,onExclude,onConv
  const {rates}=useExchangeRates();
  const today=new Date();const monday=new Date(today.getFullYear(),today.getMonth(),today.getDate()-((today.getDay()+6)%7));const sunday=new Date(monday);sunday.setDate(sunday.getDate()+6);
  const thisWeek=(p:ScheduledPayment)=>!p.excluded&&p.state!=='paid'&&!p.processing&&p.date>=toFinanceDateKey(monday)&&p.date<=toFinanceDateKey(sunday);
+ const [changing,setChanging]=useState<ScheduledPayment>();
+ const [methodRows,setMethodRows]=useState<FinanceTransaction[]>();
+ const [methodError,setMethodError]=useState('');
+ const dialog=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{
+  if(!changing)return;
+  let active=true;
+  dialog.current?.showModal();
+  setMethodError('');setMethodRows(undefined);
+  invalidateSharedPipelineCache(['finance_transactions']);
+  db.getFinanceTransactions().then(rows=>{if(active)setMethodRows(rows)}).catch(()=>{if(active)setMethodError('No se pudo cargar el cobro.')});
+  return ()=>{active=false};
+ },[changing]);
  const [copied,setCopied]=useState('');const [copyError,setCopyError]=useState('');
  async function copyLink(p:ScheduledPayment){try{await navigator.clipboard.writeText(p.url!);setCopied(p.id);setCopyError('');}catch{setCopyError('No se pudo copiar. Mantén pulsado el enlace para copiarlo.');}}
- return <div className="pay-rows">{copyError&&<p role="alert">{copyError}</p>}{payments.map(p=><article key={p.id} className={`pay-row state-${p.excluded?'excluded':p.processing?'processing':p.state|| (p.overdue?'overdue':'scheduled')} ${p.overdue?'pay-overdue':''} ${thisWeek(p)?'pay-this-week':''}`}>
+ return <>{changing && <dialog ref={dialog} onClose={()=>setChanging(undefined)} className="m-auto w-[min(92vw,450px)] rounded-2xl bg-white p-6 text-slate-900 shadow-xl backdrop:bg-black/40 dark:bg-slate-900 dark:text-white">
+  <div className="mb-4 flex items-center justify-between gap-3"><strong>{changing.customer} · {paymentMoney(changing)}</strong>
+  <button type="button" aria-label="Cerrar método de pago" onClick={()=>dialog.current?.close()}><X size={20}/></button></div>
+  {methodRows?<ScheduleMethod expanded rows={methodRows} payment={changing} refresh={async()=>{onFutureChanged?.()}}/>:methodError||'Comprobando cuota…'}
+ </dialog>}<div className="pay-rows">{copyError&&<p role="alert">{copyError}</p>}{payments.map(p=><article key={p.id} className={`pay-row state-${p.excluded?'excluded':p.processing?'processing':p.state|| (p.overdue?'overdue':'scheduled')} ${p.overdue?'pay-overdue':''} ${thisWeek(p)?'pay-this-week':''}`}>
   <time dateTime={p.date}>{thisWeek(p)&&<span className="pay-week-label">ESTA SEMANA</span>}{new Date(`${p.date}T12:00:00`).toLocaleDateString('es-ES',{day:'2-digit',month:'short',year:'numeric'})}<small className={`pay-state ${p.state||''}`}>{p.excluded?'Eliminado de previsión':p.processing?'Pago iniciado · pendiente de confirmación':p.state==='paid'?'Pagado':p.state==='failed'?'Pendiente · intento fallido / caducado':p.awaitingActivation?'Pendiente de activar':p.overdue?'Vencido · pendiente':p.state==='pending'?'Pendiente':p.date===toFinanceDateKey(new Date())?'Hoy':'Programado'}</small></time>
   <div className="pay-business"><span className="pay-logo"><span>{p.customer.split(/\s+/).slice(0,2).map(w=>w[0]).join('')}</span>{p.logo&&<img src={p.logo} alt={`Logo de ${p.customer}`} onError={e=>{e.currentTarget.style.display='none';}}/>}</span><div><strong>{p.customer}</strong>{p.person&&p.person!==p.customer&&<small className="pay-person">{p.person}</small>}<p>{p.description}</p><PaymentBadges payment={p}/>{p.estimated&&<small>Previsión estimada</small>}</div></div>
-  <b>{indicativeAED(p,rates)}{p.currency!=='AED'&&<small className="block">{paymentMoney(p)}</small>}</b>{p.recurring&&!p.historical&&p.state!=='paid'&&!p.excluded&&((p.source==='stripe'&&p.subscriptionId)||(p.source==='manual'&&p.transactionId))&&<FutureInstallmentsEditor target={{source:p.source,id:p.subscriptionId||p.transactionId!,clientId:p.clientId,name:`${p.customer} · ${p.description}`}} onSaved={onFutureChanged}/>}{onConvert&&!p.excluded&&p.source==='manual'&&!p.recurring&&p.transactionId&&<button type="button" onClick={()=>onConvert(p)}>↻ Hacer recurrente</button>}{!p.excluded&&onMarkPaid&&p.source==='manual'&&p.state!=='paid'&&p.transactionId&&<button type="button" onClick={()=>onMarkPaid(p)}>Marcar como pagado</button>}{!p.excluded&&onRenew&&p.renewable&&<button type="button" onClick={()=>onRenew(p)}>Renovar enlace</button>}{!p.excluded&&onEdit&&!p.historical&&<button type="button" onClick={()=>onEdit(p)}>Editar</button>}{p.url&&p.awaitingActivation&&<button type="button" aria-label={`Copiar enlace de pago de ${p.customer}`} onClick={()=>void copyLink(p)}>{copied===p.id?<Check size={15}/>:<Copy size={15}/>} {copied===p.id?'Copiado':'Copiar enlace'}</button>}{onExclude&&paymentCanBeExcluded(p)&&<button className="pay-remove" type="button" onClick={()=>onExclude(p)}>{p.excluded?<Undo2 size={14}/>:<Trash2 size={14}/>} {p.excluded?'Restaurar':'Eliminar de previsión'}</button>}{p.url&&<a href={p.url} target="_blank" rel="noreferrer">{p.awaitingActivation?'Enlace ↗':'Stripe ↗'}</a>}
- </article>)}{!payments.length&&<p className="pay-empty">No hay cobros en esta vista.</p>}</div>;
+  <b>{indicativeAED(p,rates)}{p.currency!=='AED'&&<small className="block">{paymentMoney(p)}</small>}</b>{p.recurring&&!p.historical&&p.state!=='paid'&&!p.excluded&&((p.source==='stripe'&&p.subscriptionId)||(p.source==='manual'&&p.transactionId))&&<FutureInstallmentsEditor target={{source:p.source,id:p.subscriptionId||p.transactionId!,clientId:p.clientId,name:`${p.customer} · ${p.description}`}} onSaved={onFutureChanged}/>}{onMarkPaid && canChangeMethod(p) && <button type="button" onClick={()=>setChanging(p)}>Cambiar método</button>}{onConvert&&!p.excluded&&p.source==='manual'&&!p.recurring&&p.transactionId&&<button type="button" onClick={()=>onConvert(p)}>↻ Hacer recurrente</button>}{!p.excluded&&onMarkPaid&&p.source==='manual'&&p.state!=='paid'&&p.transactionId&&<button type="button" onClick={()=>onMarkPaid(p)}>Marcar como pagado</button>}{!p.excluded&&onRenew&&p.renewable&&<button type="button" onClick={()=>onRenew(p)}>Renovar enlace</button>}{!p.excluded&&onEdit&&!p.historical&&<button type="button" onClick={()=>onEdit(p)}>Editar</button>}{p.url&&p.awaitingActivation&&<button type="button" aria-label={`Copiar enlace de pago de ${p.customer}`} onClick={()=>void copyLink(p)}>{copied===p.id?<Check size={15}/>:<Copy size={15}/>} {copied===p.id?'Copiado':'Copiar enlace'}</button>}{onExclude&&paymentCanBeExcluded(p)&&<button className="pay-remove" type="button" onClick={()=>onExclude(p)}>{p.excluded?<Undo2 size={14}/>:<Trash2 size={14}/>} {p.excluded?'Restaurar':'Eliminar de previsión'}</button>}{p.url&&<a href={p.url} target="_blank" rel="noreferrer">{p.awaitingActivation?'Enlace ↗':'Stripe ↗'}</a>}
+ </article>)}{!payments.length&&<p className="pay-empty">No hay cobros en esta vista.</p>}</div></>;
 }
 export default function UpcomingPayments({inline=false,payments,activity=[],master,error,loading,updated,onRefresh,onCalendar,contacts}:{inline?:boolean;master?:ScheduledPayment[];activity?:ScheduledPayment[];contacts:ClientContact[];payments:ScheduledPayment[];error:string;loading:boolean;updated:string;onRefresh:()=>void;onCalendar:()=>void}){
  const {icons,setIcons}=useAgendaIcons();

@@ -1935,6 +1935,28 @@ app.post('/api/stripe/subscription-card',requireAdminAuth,async(req,res)=>{
   } catch { return res.status(409).json({error:'No se pudo generar el enlace de actualización.'}); }
 });
 
+// A legacy transfer template can still reference an old Stripe checkout.
+async function verifyManualCycle(sourceId:string,clientId:string) {
+  const {data,error}=await supabaseAdmin.from('finance_transactions').select('description,isRecurring,type').eq('id',sourceId).single();
+  const d=data?.description||'';
+  if(error||!clientId||!data?.isRecurring||data.type!=='income'||readTag(d,'CLIENT')!==clientId||readTag(d,'PM')==='stripe')
+    throw Error('No se ha podido validar la cuota manual.');
+  const sessionId=readTag(d,'STRIPESESSION');
+  const plan=readTag(d,'STRIPEPLAN');
+  if(readTag(d,'STRIPEINVOICE')||plan?.startsWith('sub_')||(!sessionId && readTag(d,'STRIPEURL')))
+    throw Error('Comprueba la vinculación con Stripe antes de cambiar esta cuota.');
+  if(!sessionId)return;
+  const session=await getStripe().checkout.sessions.retrieve(sessionId,{expand:['subscription']});
+  if(session.status==='expired')return;
+  const sub=session.subscription;
+  if(session.status==='complete' && typeof sub==='object' && sub && ['canceled','incomplete_expired'].includes(sub.status))return;
+  throw Error('Existe un cobro de Stripe vinculado. Revisa el plan para evitar duplicados.');
+}
+app.post('/api/stripe/check-manual-cycle',requireAdminAuth,async(req,res)=>{
+  try {await verifyManualCycle(req.body.sourceId,req.body.clientId);res.json({ok:true});}
+  catch(e:any){res.status(409).json({error:e.type?'No se pudo verificar el enlace anterior de Stripe.':e.message});}
+});
+
 app.post('/api/stripe/pending-method',requireAdminAuth,async(req,res)=>{
   try {
     const {clientId,txId,method,option='once',monthly,expectedSession,amount,currency}=req.body;
@@ -1949,6 +1971,11 @@ app.post('/api/stripe/pending-method',requireAdminAuth,async(req,res)=>{
        currency?.toLowerCase()!==code || oldId!==expectedSession || readTag(d,'STRIPEINVOICE') ||
        Number(readTag(d,'STRIPECNT')||1)>1 || (!oldId && (readTag(d,'STRIPEURL') || readTag(d,'PM')==='stripe')))
       return res.status(409).json({error:'Actualiza la ficha. Solo se admiten cobros individuales pendientes sin factura activa de Stripe.'});
+    const sourceId=readTag(d,'RECUR_SOURCE');
+    if(sourceId && txId.startsWith(sourceId+'__rec__')){
+      if(option==='monthly')throw Error('Elige un pago único para esta cuota.');
+      await verifyManualCycle(sourceId,clientId);
+    }
     const {data:contact,error:contactError}=await supabaseAdmin.from('contacts').select('name,email').eq('id',clientId).single();
     if(contactError || !contact) return res.sendStatus(404);
     const stripe=oldId ? (await stripeAccounts().owner('checkout.sessions',oldId)).client : stripeAccounts().primary.client;

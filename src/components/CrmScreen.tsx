@@ -1,4 +1,5 @@
-import {ClientMethod, CheckoutChoice, initialChoice} from './ClientMethods';
+import {canChangeMethod, methodTarget} from "../utils/methodTarget";
+import {ScheduleMethod, ClientMethod, CheckoutChoice, initialChoice} from './ClientMethods';
 import FutureInstallmentsEditor from './FutureInstallmentsEditor';
 import {recurrenceAmount} from '../utils/futureInstallments';
 import ClientCommercialSettings from './ClientCommercialSettings';
@@ -4790,6 +4791,9 @@ React.useEffect(() => {
      + clientPendingRecurrences.filter(item => !item.existing).reduce((sum, item) => sum + item.transaction.amount, 0);
     const totalInvoiced = totalInvoicedFromInvoices;
 
+    const projectedMethods = dueClientCharges(selectedContact.id).filter(p=>canChangeMethod(p) && p.recurring &&
+      methodTarget(p,transactions)?.create);
+    const refreshMethods=async()=>{await fetchFinancials();collectionAgenda.refresh();};
     const visiblePayments = clientTransactions.filter(tx => (financeHistoryFilter === 'all' || tx.status === financeHistoryFilter) && `${tx.description} ${tx.invoiceId || ''}`.toLocaleLowerCase('es').includes(financeHistorySearch.toLocaleLowerCase('es')));
     return (
      <div className="client-finance-hub space-y-4 bg-slate-950/35 border border-white/[0.08] rounded-2xl p-4 shadow-[0_14px_35px_rgba(0,0,0,.16)]">
@@ -4851,9 +4855,10 @@ React.useEffect(() => {
       {Array.from(new Set<string>(stripeOverview ? (stripeOverview.subscriptions||[]).filter((s:any)=>['active','trialing','past_due','unpaid'].includes(s.status)).map((s:any)=>s.id) : selectedContact.stripeSubscriptionId && selectedContact.stripeSubscriptionStatus!=='canceled'?[selectedContact.stripeSubscriptionId]:[])).map(id=>
        <ClientMethod key={id} clientId={selectedContact.id} sub={id}/>)}
       {clientTransactions.filter(tx=>tx.status==='pending' && !tx.stripeInvoiceId && !(Number(tx.stripeInstallmentCount)>1) && isOpenClientCharge(tx,clientTransactions,clientInvoices,'9999-12-31')).map(tx=>
-       <ClientMethod key={tx.id} clientId={selectedContact.id} tx={tx} refresh={fetchFinancials}/>)}
-      {clientPendingRecurrences.filter(i=>!i.existing).map(({transaction:tx})=>
-       <ClientMethod key={tx.id} clientId={selectedContact.id} tx={tx} prepare={()=>db.insertFinanceTransaction({...tx,clientId:selectedContact.id,status:'pending'},tx.ownerUserId)} refresh={fetchFinancials}/>)}
+       <ClientMethod key={tx.id} clientId={selectedContact.id} tx={tx} refresh={refreshMethods}/>)}
+      {projectedMethods.map(p=><ScheduleMethod key={p.id} payment={p} rows={transactions} refresh={refreshMethods}/>)}
+      {clientPendingRecurrences.filter(i=>!i.existing && !projectedMethods.some(p=>p.transactionId===i.source?.id && p.date===i.transaction.date)).map(({transaction:tx})=>
+       <ClientMethod key={tx.id} clientId={selectedContact.id} tx={tx} prepare={()=>db.insertFinanceTransaction({...tx,clientId:selectedContact.id,status:'pending'},tx.ownerUserId)} refresh={refreshMethods}/>)}
      </section>
      <ClientStripeActivity key={selectedContact.id} transactions={selectedClientTransactions} states={checkoutSessionState} overview={stripeOverview} loading={stripeOverviewLoading} error={stripeOverviewError} onRefresh={handleLoadStripeOverview} onInspect={inspectCheckoutSession} />
 

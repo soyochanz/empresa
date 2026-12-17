@@ -20,7 +20,8 @@ export function buildPaymentSchedule(transactions:FinanceTransaction[],plans:Pay
    if(existing?.status==='paid'||(!existing&&i===0&&source.status==='paid'))continue;
    const amount=recurrenceAmount(source,key,existing);if(!Number.isFinite(amount)||amount<=0)continue;
    const customer=contacts.find(c=>c.id===source.clientId);
-   result.push({id:`manual:${source.id}:${key}`,recurring:true,transactionId:source.id,clientId:source.clientId,period:source.recurrencePeriod,count:source.recurrenceOccurrenceCount,paymentMethod:source.paymentMethod,date:key,customer:customer?.company||customer?.name||'Sin cliente vinculado',description:source.description,amount,currency:source.currency||'EUR',source:'manual',method:source.paymentMethod==='cash'?'Efectivo':source.paymentMethod==='transfer'?'Transferencia':source.paymentMethod==='card'?'Tarjeta':'Cobro manual',overdue:key<now,estimated:false});
+   const method=existing?.paymentMethod||source.paymentMethod;
+   result.push({id:`manual:${source.id}:${key}`,recurring:true,transactionId:source.id,clientId:source.clientId,period:source.recurrencePeriod,count:source.recurrenceOccurrenceCount,paymentMethod:method,date:key,customer:customer?.company||customer?.name||'Sin cliente vinculado',description:source.description,amount,currency:source.currency||'EUR',source:method==='stripe'?'stripe':'manual',sessionId:existing?.stripeCheckoutSessionId,url:existing?.stripeCheckoutUrl,awaitingActivation:method==='stripe',method:method==='stripe'?'Stripe':method==='cash'?'Efectivo':method==='transfer'?'Transferencia':method==='card'?'Tarjeta':'Cobro manual',overdue:key<now,estimated:false});
   }
  }
  for(const tx of transactions.filter(t=>t.type===direction&&t.status==='pending'&&!t.isRecurring&&(!t.recurrenceSourceId||!transactions.some(s=>s.id===t.recurrenceSourceId&&s.isRecurring))&&t.category?.toLowerCase()!=='transferencia interna'&&!t.id.startsWith('tx_stripe_payout_'))){
