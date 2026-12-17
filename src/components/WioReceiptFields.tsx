@@ -1,5 +1,5 @@
 import './wioReceipt.css';
-import {Clock3,CheckCircle2} from 'lucide-react';
+import {Clock3,CheckCircle2,Landmark} from 'lucide-react';
 import React from 'react';
 import {useExchangeRates} from '../utils/useExchangeRates';
 import {convertCurrency} from '../utils/currency';
@@ -37,7 +37,7 @@ import {createPortal} from 'react-dom';
 import {receiptDraft,receiptFor,type WioReceipt} from '../utils/wioReceipt';
 import type {FinanceTransaction} from '../types';
 
-export function WioButton({tx,save,label='Conciliar Wio'}:{tx:FinanceTransaction;save:(r:WioReceipt)=>Promise<void>;label?:string}){
+export function WioButton({tx,save,label='Conciliar Wio',showIcon=false}:{showIcon?:boolean;tx:FinanceTransaction;save:(r:WioReceipt)=>Promise<void>;label?:string}){
  const [open,toggle]=React.useState(false),[draft,set]=React.useState<ReceiptDraft>({}),[busy,wait]=React.useState(false),[error,warn]=React.useState('');
  async function confirm(){
   if(busy)return;
@@ -46,7 +46,7 @@ export function WioButton({tx,save,label='Conciliar Wio'}:{tx:FinanceTransaction
   catch(e){warn(e instanceof Error?e.message:'No se pudo guardar el abono.');}
   finally{wait(false);}
  }
- return <><button type="button" className="rounded-lg border border-violet-400/40 px-2 py-1 text-xs font-semibold" onClick={()=>{warn('');set({...receiptDraft(receiptFor(tx)),transit:false});toggle(true)}}>{label}</button>
+ return <><button type="button" className="rounded-lg border border-violet-400/40 px-2 py-1 text-xs font-semibold" onClick={()=>{warn('');set({...receiptDraft(receiptFor(tx)),transit:false});toggle(true)}}>{showIcon&&<Landmark aria-hidden="true" size={15}/>}{label}</button>
  {open&&createPortal(<div className="fixed inset-0 z-[99999] grid place-items-center bg-black/60 p-4" onClick={e=>e.stopPropagation()}>
   <section role="dialog" aria-modal="true" aria-label="Conciliar Wio" className="receipt-dialog">
    <h3 className="font-semibold">{tx.description}</h3><p>{tx.amount.toLocaleString('es-ES',{style:'currency',currency:tx.currency||'EUR'})}</p>

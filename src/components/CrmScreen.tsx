@@ -1,3 +1,4 @@
+import './clientFinanceActions.css';
 import {WioButton} from './WioReceiptFields';
 import {manualBank,withReceipt} from '../utils/wioReceipt';
 import WioReceiptFields from './WioReceiptFields';
@@ -4859,9 +4860,9 @@ React.useEffect(() => {
        onNavigate('finanzas', 'push');
        }
       }}
-      className="text-[9px] font-bold text-emerald-300 hover:text-white border border-emerald-500/30 hover:border-emerald-400/60 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-2 rounded-xl transition-all cursor-pointer whitespace-nowrap"
+      className="client-new-invoice"
       >
-      + Nueva Factura
+      <Plus size={16}/> Nueva factura
       </button>
      </div>
 
@@ -4941,17 +4942,17 @@ React.useEffect(() => {
          </span>
         </div>
         <div className="text-[9px] font-mono text-slate-500">
-         Emisión: {inv.date} | Vence: {inv.dueDate}
+         <span className="inline-block">Emisión: {inv.date}</span> <span className="inline-block">· Vence: {inv.dueDate}</span>
         </div>
         </div>
-        <div className="flex items-center gap-1.5">
-        <span className="text-xs font-mono font-bold text-slate-100 pr-1">{new Intl.NumberFormat('es-ES',{style:'currency',currency:inv.currency||'EUR'}).format(inv.total)}</span>
-        
+        <span className="client-amount font-mono font-bold text-slate-100 pr-1">{new Intl.NumberFormat('es-ES',{style:'currency',currency:inv.currency||'EUR'}).format(inv.total)}</span>
+        <div className="finance-actions">
+
+
         {!isEffectivelyPaid && (
          <button
          onClick={() => handleMarkInvoicePaid(inv)}
-         title="Marcar como cobrada"
-         className="p-1 hover:bg-emerald-500/20 text-emerald-400 rounded-lg border border-emerald-500/20 transition-all cursor-pointer"
+         data-action="success" title="Marcar como cobrada"
          >
          <Check className="w-3.5 h-3.5" />
          <span>Marcar como cobrada</span></button>
@@ -4960,7 +4961,6 @@ React.useEffect(() => {
         <button
          onClick={() => handleEditInvoiceClientFiscal(inv)}
          title="Editar datos fiscales del cliente"
-         className="p-1 hover:bg-blue-500/20 text-blue-400 rounded-lg border border-blue-500/20 transition-all cursor-pointer"
         >
          <Edit className="w-3.5 h-3.5" />
         <span>Datos fiscales</span></button>
@@ -4968,15 +4968,13 @@ React.useEffect(() => {
         <button
          onClick={() => openInvoiceConceptEditor(inv)}
          title="Editar conceptos de la factura"
-         className="p-1 hover:bg-violet-500/20 text-violet-300 rounded-lg border border-violet-500/20 transition-all cursor-pointer"
         >
          <Receipt className="w-3.5 h-3.5" />
         <span>Conceptos</span></button>
 
         <button
          onClick={() => handleDownloadInvoiceHtml(inv)}
-         title="Imprimir / Descargar Factura"
-         className="p-1 hover:bg-slate-800 text-slate-300 rounded-lg border border-white/5 transition-all cursor-pointer"
+         data-action="accent" title="Imprimir / Descargar Factura"
         >
          <Download className="w-3.5 h-3.5" />
         <span>Descargar PDF</span></button>
@@ -4985,8 +4983,7 @@ React.useEffect(() => {
          type="button"
          disabled={deletingInvoiceId === inv.id}
          onClick={() => handleDeleteClientInvoice(inv)}
-         title="Eliminar factura y retirar enlaces de Stripe"
-         className="p-1 hover:bg-rose-500/20 text-rose-400 rounded-lg border border-rose-500/20 transition-all cursor-pointer disabled:cursor-wait disabled:opacity-50"
+         data-action="danger" title="Eliminar factura y retirar enlaces de Stripe"
         >
          {deletingInvoiceId === inv.id
           ? <span className="block h-3.5 w-3.5 animate-spin rounded-full border border-rose-300 border-t-transparent" />
@@ -5001,21 +4998,21 @@ React.useEffect(() => {
      </div>
 
      <div className="space-y-2.5 pt-1 border-t border-white/[0.06]">
-      <div className="flex justify-between items-center pt-3">
+      <div className="client-payment-heading flex justify-between items-center pt-3">
       <div className="flex items-center gap-2">
        <span className="text-[10px] font-bold text-slate-200 uppercase tracking-wide">Cobros del cliente</span>
        <span className="text-[9px] font-mono text-slate-400 bg-white/5 border border-white/5 rounded-full px-2 py-0.5">{clientTransactions.length}</span>
       </div>
       <button
        onClick={() => openClientPaymentModal()}
-       className="crm-client-register-payment text-[9px] font-bold text-emerald-400 hover:text-emerald-300 bg-emerald-500/5 hover:bg-emerald-500/10 border border-emerald-500/15 px-2.5 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition"
+       className="crm-client-register-payment"
       >
-       <Plus className="w-2.5 h-2.5" /> Registrar Cobro
+       <Plus className="w-2.5 h-2.5" /> Registrar cobro
       </button>
       </div>
 
       <div className="finance-filters" role="group" aria-label="Filtrar cobros">
-       {[['all', 'Todos'], ['paid', 'Pagados'], ['pending', 'Pendientes'], ['failed', 'Por revisar']].map(([value, label]) => <button key={value} type="button" aria-pressed={financeHistoryFilter === value} onClick={() => setFinanceHistoryFilter(value)}>{label} ({clientTransactions.filter(tx => value === 'all' || tx.status === value).length})</button>)}
+       {[['all', 'Todos'], ['paid', 'Pagados'], ['pending', 'Pendientes'], ['failed', 'Por revisar']].map(([value, label]) => <button key={value} type="button" aria-pressed={financeHistoryFilter === value} onClick={() => setFinanceHistoryFilter(value)}>{label} <span>{clientTransactions.filter(tx => value === 'all' || tx.status === value).length}</span></button>)}
        <input aria-label="Buscar cobro o factura" placeholder="Buscar cobro o factura…" value={financeHistorySearch} onChange={event => setFinanceHistorySearch(event.target.value)} className="rounded-lg border border-slate-500/30 bg-transparent px-3 py-3 text-sm" />
       </div>
       {visiblePayments.length === 0 ? (
@@ -5054,41 +5051,40 @@ React.useEffect(() => {
          </div>
          </div>
 
-         <div className="finance-actions">
-         {tx.status==='paid'&&manualBank(tx)&&<WioButton tx={tx} label={tx.wioReceipt?.state==='received'?'Editar Wio':'Conciliar Wio'} save={async r=>{
-          const next=withReceipt(tx,r);await db.updateFinanceTransaction(next);setTransactions(prev=>prev.map(x=>x.id===tx.id?next:x));await onRefreshFinance?.();
-         }}/>}
-         {tx.recurrenceSourceId && <button type="button" title="Editar importe de esta cuota" onClick={() => editRegisteredRecurrence(tx)} className="p-1 text-blue-400"><Edit className="h-3 w-3" /><span>Editar importe de esta cuota</span></button>}
-         {!tx.invoiceId && !clientInvoices.some(inv => inv.items.some(item => item.pendingTxId === tx.id || item.id === tx.id)) && <button type="button" title="Añadir a factura existente" onClick={() => { setChargeToAttach(tx); setChargeInvoiceId(''); }} className="p-1 text-blue-400"><LinkIcon className="h-3 w-3" /><span>Añadir a factura existente</span></button>}
-         {isPending && <button type="button" title="Marcar pagado sin sumar a bitácora" onClick={() => setHistoricalPayment(tx)} className="p-1 text-emerald-400"><Check className="h-3 w-3" /><span>Pago fuera de bitácora</span></button>}
          {/* Amount */}
-         <span className={`mr-1 text-[10px] font-mono font-black ${isFailed ? 'text-rose-400' : isPending ? 'text-amber-400' : 'text-emerald-400'}`}>
+         <span className={`client-amount font-mono font-black ${isFailed ? 'text-rose-400' : isPending ? 'text-amber-400' : 'text-emerald-400'}`}>
           {isPending || isFailed ? '' : '+'}{new Intl.NumberFormat('es-ES',{style:'currency',currency:tx.currency||'EUR'}).format(tx.amount)}
          </span>
+         <div className="finance-actions">
+         {tx.status==='paid'&&manualBank(tx)&&<WioButton showIcon tx={tx} label={tx.wioReceipt?.state==='received'?'Editar Wio':'Conciliar Wio'} save={async r=>{
+          const next=withReceipt(tx,r);await db.updateFinanceTransaction(next);setTransactions(prev=>prev.map(x=>x.id===tx.id?next:x));await onRefreshFinance?.();
+         }}/>}
+         {tx.recurrenceSourceId && <button type="button" title="Editar importe de esta cuota" onClick={() => editRegisteredRecurrence(tx)}><Edit className="h-3 w-3" /><span>Editar importe</span></button>}
+         {!tx.invoiceId && !clientInvoices.some(inv => inv.items.some(item => item.pendingTxId === tx.id || item.id === tx.id)) && <button type="button" title="Añadir a factura existente" onClick={() => { setChargeToAttach(tx); setChargeInvoiceId(''); }}><LinkIcon className="h-3 w-3" /><span>Añadir a factura existente</span></button>}
+         {isPending && <button type="button" title="Marcar pagado sin sumar a bitácora" onClick={() => setHistoricalPayment(tx)}><Check className="h-3 w-3" /><span>Pago fuera de bitácora</span></button>}
+
 
          {isFailed ? (
           <span className="grid h-6 w-6 place-items-center rounded-md border border-rose-500/15 bg-rose-500/[0.07] text-rose-400" title="Cobro rechazado por Stripe o enlace caducado"><XCircle className="h-3 w-3" /></span>
          ) : isPending ? <button
          type="button"
          onClick={() => openClientPaymentModal(tx)}
-          className="crm-client-collect-payment inline-flex h-6 items-center gap-1 rounded-md border border-emerald-500/20 bg-emerald-500/[0.08] px-2 text-[8px] font-black uppercase text-emerald-400 transition-all hover:bg-emerald-500/15"
+          className="crm-client-collect-payment"
           title="Cobrar esta transacción y elegir el método de pago"
          >
           <CreditCard className="h-3 w-3" /> Cobrar
          </button> : <button
           type="button"
           onClick={() => handleToggleClientTransactionPaid(tx)}
-          className="grid h-6 w-6 place-items-center rounded-md border border-amber-500/15 bg-amber-500/[0.05] text-amber-400 transition-all cursor-pointer hover:bg-amber-500/10"
-          title="Volver a marcar como pendiente"
+          data-action="warning" title="Volver a marcar como pendiente"
          >
-          <Check className="h-3 w-3" />
+          <Clock3 className="h-3 w-3" />
          <span>Marcar pendiente</span></button>}
 
          <button
           type="button"
           onClick={() => openInvoiceGeneratorForClientPayment(tx)}
-          className="grid h-6 w-6 place-items-center rounded-md border border-blue-500/15 bg-blue-500/[0.07] text-blue-400 transition-all hover:bg-blue-500/15 hover:text-blue-300"
-          title={tx.recurrenceSourceId ? "Generar factura de esta cuota" : "Generar factura con este pago y los importes pendientes"}
+          data-action="accent" title={tx.recurrenceSourceId ? "Generar factura de esta cuota" : "Generar factura con este pago y los importes pendientes"}
          >
           <Receipt className="h-3 w-3" /><span>Crear factura</span>
          </button>
@@ -5099,7 +5095,6 @@ React.useEffect(() => {
           href={stripeDashboardUrl}
           target="_blank"
           rel="noreferrer"
-          className="grid h-6 w-6 place-items-center rounded-md border border-transparent text-indigo-400 transition-all hover:border-indigo-500/15 hover:bg-indigo-500/[0.08]"
           title="Ver pago en Stripe"
           >
           <ExternalLink className="h-3 w-3" /><span>Ver en Stripe</span>
@@ -5109,8 +5104,7 @@ React.useEffect(() => {
          <button
           type="button"
           onClick={() => handleDeleteTransaction(tx.id)}
-          className="grid h-6 w-6 place-items-center rounded-md border border-transparent text-slate-600 transition-all hover:border-rose-500/15 hover:bg-rose-500/[0.07] hover:text-rose-400"
-          title="Eliminar cobro"
+          data-action="danger" title="Eliminar cobro"
          >
           <Trash2 className="h-3 w-3" />
          <span>Eliminar cobro</span></button>

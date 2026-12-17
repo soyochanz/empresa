@@ -1,0 +1,89 @@
+/* Keep these rules within the client detail, including the payment history filters. */
+.client-finance-hub {
+  container: client-finance / inline-size;
+  --cf-bg: #192235;
+  --cf-edge: #39465c;
+  --cf-text: #e3eaf6;
+  --cf-accent: #c8c4ff;
+  --cf-red: #ffa6ae;
+  --cf-amber: #ffcf83;
+  --cf-green: #76e7c4;
+}
+body.admin-theme-light .client-finance-hub {
+  --cf-bg: #fff;
+  --cf-edge: #d8deea;
+  --cf-text: #25364e;
+  --cf-accent: #4132b9;
+  --cf-red: #b41c3b;
+  --cf-amber: #884509;
+  --cf-green: #05634f;
+}
+.client-finance-hub .client-payment-heading {flex-wrap:wrap;gap:10px}
+.client-finance-hub :is(.finance-invoices>div,.finance-payment-layout) {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;
+  overflow-wrap:anywhere;
+}
+.client-finance-hub .finance-invoices>div>div:first-child>div:first-child {flex-wrap:wrap}
+.client-finance-hub .client-amount {font-size:19px;letter-spacing:-.04em;white-space:nowrap;justify-self:end}
+.client-finance-hub .finance-actions {
+  grid-column:1/-1;gap:7px;border-top:1px solid var(--cf-edge);padding-top:12px;
+}
+.client-finance-hub .finance-filters {gap:6px}
+.client-finance-hub .finance-filters input {flex:1 1 185px;min-width:0;border-radius:10px;min-height:40px}
+body .client-finance-hub :is(.finance-actions, .finance-filters)>:is(button,a),
+body .client-finance-hub button:is(.client-new-invoice,.crm-client-register-payment) {
+  --ink:var(--cf-text);--fill:var(--cf-bg);--line:var(--cf-edge);
+  display:inline-flex!important;align-items:center;justify-content:center;
+  font-size:13px!important;font-weight:600;line-height:1.25;gap:6px;
+  width:auto!important;height:auto!important;min-height:40px;padding:8px 11px!important;
+  border:1px solid var(--line)!important;border-radius:10px!important;
+  color:var(--ink)!important;background:var(--fill)!important;box-shadow:none!important;
+  cursor:pointer;text-transform:none;letter-spacing:normal;
+}
+body .client-finance-hub .finance-actions>[data-action] {
+  --fill:color-mix(in srgb,var(--ink) 7%,var(--cf-bg));
+  --line:color-mix(in srgb,var(--ink) 24%,var(--cf-bg));
+}
+body .client-finance-hub .finance-actions>[data-action="danger"] {--ink:var(--cf-red);margin-inline-start:auto}
+body .client-finance-hub .finance-actions>[data-action="warning"] {--ink:var(--cf-amber)}
+body .client-finance-hub .finance-actions>[data-action="accent"] {--ink:var(--cf-accent)}
+body .client-finance-hub .finance-actions>[data-action="success"] {--ink:var(--cf-green)}
+body .client-finance-hub .finance-actions>button.crm-client-collect-payment,
+body .client-finance-hub button:is(.client-new-invoice,.crm-client-register-payment):not(:disabled) {
+  --ink:white;--fill:#04735e;--line:#04735e;
+}
+body .client-finance-hub .finance-filters button[aria-pressed=true] {--ink:white;--fill:#4f46e5;--line:#4f46e5}
+body .client-finance-hub :is(.finance-actions,.finance-filters)>:is(button,a)>:is(span,svg) {
+  color:inherit!important;font-size:inherit!important;
+}
+.client-finance-hub :is(.finance-actions,.client-payment-heading) svg {width:16px;height:16px}
+.client-finance-hub .finance-filters button span {
+  padding:2px 6px;border-radius:7px;background:color-mix(in srgb,currentColor 12%,transparent);
+  font-variant-numeric:tabular-nums;
+}
+body .client-finance-hub :is(.finance-actions,.finance-filters)>:is(button,a):not(:disabled):hover,
+body .client-finance-hub button:is(.client-new-invoice,.crm-client-register-payment):not(:disabled):hover {
+  box-shadow:inset 0 0 0 1px currentColor,0 2px 6px #10193312!important;
+}
+body .client-finance-hub .finance-actions button:disabled {cursor:wait;opacity:.55}
+@container client-finance (max-width: 630px) {
+  .client-finance-hub :is(.finance-actions,.finance-filters) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .client-finance-hub .finance-filters input {grid-column:1/-1;width:100%}
+  body .client-finance-hub :is(.finance-actions,.finance-filters)>:is(a,button) {
+    min-height:44px;margin-inline:0;min-width:0;padding-inline:6px!important;
+  }
+  .client-finance-hub .finance-actions>:last-child:nth-child(odd) {grid-column:1/-1}
+}
+@container client-finance (max-width: 410px) {
+  .client-finance-hub :is(.finance-invoices>div,.finance-payment-layout) {grid-template-columns:minmax(0,1fr);gap:8px}
+  .client-finance-hub .client-amount {justify-self:start}
+}
+@container client-finance (max-width: 300px) {
+  .client-finance-hub :is(.finance-actions,.finance-filters) {grid-template-columns:minmax(0,1fr)}
+}
+body.admin-theme-light .client-finance-hub :is(.finance-actions,.finance-filters)>:is(button,a),
+body.admin-theme-light .client-finance-hub button:is(.client-new-invoice,.crm-client-register-payment) {
+  background:var(--fill)!important;color:var(--ink)!important;border-color:var(--line)!important;
+}
+.client-finance-hub .finance-payment-layout .finance-status-open {color:var(--cf-green)}
+.client-finance-hub .finance-payment-layout>div:first-child>div {color:var(--finance-muted)}
