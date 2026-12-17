@@ -1,3 +1,4 @@
+import {ClientMethod, CheckoutChoice, initialChoice} from './ClientMethods';
 import FutureInstallmentsEditor from './FutureInstallmentsEditor';
 import {recurrenceAmount} from '../utils/futureInstallments';
 import ClientCommercialSettings from './ClientCommercialSettings';
@@ -819,6 +820,7 @@ React.useEffect(() => {
  const [convInstallments, setConvInstallments] = useState(1);
  const [convFinancingExtra, setConvFinancingExtra] = useState(0);
  const [convPaymentMethod, setConvPaymentMethod] = useState<'cash' | 'transfer' | 'stripe'>('transfer');
+ const [checkoutChoice,setCheckoutChoice]=useState(initialChoice);
  const [convFirstPaymentTiming, setConvFirstPaymentTiming] = useState<'today' | 'scheduled'>('today');
  const [convFirstPaymentDate, setConvFirstPaymentDate] = useState(getMinimumScheduledStripeDate);
  const [convConcept, setConvConcept] = useState('Servicio de Consultoría Althera');
@@ -872,6 +874,7 @@ React.useEffect(() => {
   setConvRecurringInterval('month');
    setConvRecurringLimited(false);
    setConvRecurringCount(12);
+   setCheckoutChoice(initialChoice);
    setConvFirstPaymentTiming('today');
    setConvFirstPaymentDate(getMinimumScheduledStripeDate());
    setConvTargetInvoiceId('new');
@@ -946,6 +949,8 @@ React.useEffect(() => {
   if (isUpfrontPaymentScheduled && convFirstPaymentDate < getMinimumScheduledStripeDate()) {
    throw new Error('Stripe exige que el primer cobro programado sea al menos 48 horas después. Elige una fecha disponible.');
   }
+  const useChoice = convPaymentMethod==='stripe' && !isUpfrontPaymentScheduled && !hasRecurringServicePayment && convInstallments===1;
+  if(useChoice && checkoutChoice.checkoutOption==='monthly' && !(Number(checkoutChoice.monthly)>0)) throw Error('Indica la cuota mensual.');
   const firstUpfrontPaymentDate = isUpfrontPaymentScheduled
    ? new Date(`${convFirstPaymentDate}T12:00:00`)
    : now;
@@ -1058,6 +1063,7 @@ React.useEffect(() => {
      currency: contact.currency || 'EUR',
       clientName: getContactInvoiceName(contact),
       clientEmail: safeClientEmail,
+      ...(useChoice ? checkoutChoice : {}),
       amount: installmentAmounts[0].toFixed(2),
       interval: installmentCount > 1 ? 'month' : 'once',
       installments: installmentCount.toString(),
@@ -4839,6 +4845,16 @@ React.useEffect(() => {
      </div>
 
      <p className="finance-note">Los importes resumen los registros del CRM; los reembolsos consultados en Stripe se muestran por separado.</p>
+     <section key={selectedContact.id} className="grid gap-2">
+      <div className="flex items-center justify-between gap-2"><h4 className="font-semibold">Métodos de pago</h4>
+      <button type="button" className="text-xs font-semibold text-indigo-500" disabled={stripeOverviewLoading} onClick={handleLoadStripeOverview}>Consultar suscripciones</button></div>
+      {Array.from(new Set<string>(stripeOverview ? (stripeOverview.subscriptions||[]).filter((s:any)=>['active','trialing','past_due','unpaid'].includes(s.status)).map((s:any)=>s.id) : selectedContact.stripeSubscriptionId && selectedContact.stripeSubscriptionStatus!=='canceled'?[selectedContact.stripeSubscriptionId]:[])).map(id=>
+       <ClientMethod key={id} clientId={selectedContact.id} sub={id}/>)}
+      {clientTransactions.filter(tx=>tx.status==='pending' && !tx.stripeInvoiceId && !(Number(tx.stripeInstallmentCount)>1) && isOpenClientCharge(tx,clientTransactions,clientInvoices,'9999-12-31')).map(tx=>
+       <ClientMethod key={tx.id} clientId={selectedContact.id} tx={tx} refresh={fetchFinancials}/>)}
+      {clientPendingRecurrences.filter(i=>!i.existing).map(({transaction:tx})=>
+       <ClientMethod key={tx.id} clientId={selectedContact.id} tx={tx} prepare={()=>db.insertFinanceTransaction({...tx,clientId:selectedContact.id,status:'pending'},tx.ownerUserId)} refresh={fetchFinancials}/>)}
+     </section>
      <ClientStripeActivity key={selectedContact.id} transactions={selectedClientTransactions} states={checkoutSessionState} overview={stripeOverview} loading={stripeOverviewLoading} error={stripeOverviewError} onRefresh={handleLoadStripeOverview} onInspect={inspectCheckoutSession} />
 
      {selectedClientRecurringTransactions.some(tx => tx.paymentMethod === 'cash' || tx.paymentMethod === 'transfer') && <div className="rounded-xl border border-amber-500/20">
@@ -6380,7 +6396,8 @@ React.useEffect(() => {
      </button>
      ))}
     </div>
-    {convPaymentMethod === 'stripe' && (
+    {convPaymentMethod==='stripe' && convBillingStructure==='upfront' && convInstallments===1 && convFirstPaymentTiming==='today' ?
+     <CheckoutChoice value={checkoutChoice} set={setCheckoutChoice} currency={serviceFormContact?.currency||'EUR'}/> : convPaymentMethod === 'stripe' && (
      <p className="text-[9px] text-violet-300 leading-relaxed bg-violet-500/5 border border-violet-500/15 rounded-xl p-2">
      {convBillingStructure === 'upfront_recurring'
       ? 'Se generarán dos enlaces identificados: uno para el pago inicial o financiación y otro para activar la suscripción.'

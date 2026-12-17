@@ -1,3 +1,4 @@
+import {applyCard,setupLink,configureCheckout,assertReplaceable} from './api/crmCheckout';
 import {wioPayoutRow,UAE_STRIPE_ACCOUNT} from './api/stripePayoutLedger';
 import { registerCompanyFiscalProfile } from './api/companyFiscalProfile';
 import {registerExchangeRates} from './api/exchangeRates';
@@ -1103,7 +1104,7 @@ async function markStripeCheckoutSessionAsFailed(session: Stripe.Checkout.Sessio
   if (!targetTx) return { updated: false, reason: "transaction_not_found" };
   if (targetTx.status === "paid") return { updated: false, reason: "transaction_already_paid", txId: pendingTxId };
   const recordedSessionId = readTag(targetTx.description || "", "STRIPESESSION");
-  if (recordedSessionId && recordedSessionId !== session.id) {
+  if ((!recordedSessionId && readTag(targetTx.description,"PM")!=="stripe") || (recordedSessionId && recordedSessionId !== session.id)) {
     return { updated: false, reason: "session_superseded", txId: pendingTxId };
   }
   let description = (targetTx.description || "")
@@ -1133,6 +1134,10 @@ app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), async
     await registry.run(verified.account, async () => {
     const stripe = getStripe();
 
+    if(event.type==='checkout.session.completed' && event.data.object.mode==='setup'){
+      await applyCard(stripe,event.data.object);
+      return res.json({received:true});
+    }
     await queuePaymentAlert(supabaseAdmin, event, stripe);
 
     if (await webOffers.handleEvent(event)) return res.json({ received: true });
@@ -1908,6 +1913,102 @@ app.get("/api/stripe/finance-overview", requireAdminAuth, async (_req, res) => {
 
 registerExchangeRates(app, requireAdminAuth);
 
+app.get('/tarjeta-recibida', (_req,res)=>res.type('html').send('<meta charset="utf-8"><meta name="viewport" content="width=device-width"><main style="font:18px system-ui;max-width:32rem;margin:15vh auto;padding:2rem"><strong>Althera Solutions</strong><h1>Tarjeta recibida</h1>Stripe está procesando la actualización. Puedes cerrar esta ventana.</main>'));
+
+app.post('/api/stripe/subscription-card',requireAdminAuth,async(req,res)=>{
+  try {
+    const {clientId,subscriptionId}=req.body;
+    if(!/^sub_[a-zA-Z0-9]+$/.test(subscriptionId)) return res.sendStatus(400);
+    const stripe=(await stripeAccounts().owner('subscriptions',subscriptionId)).client;
+    const sub=await stripe.subscriptions.retrieve(subscriptionId);
+    const {data,error}=await supabaseAdmin.from('contacts').select('hostingCredentials,email').eq('id',clientId).single();
+    if(error || !data) return res.sendStatus(404);
+    const customer=typeof sub.customer==='string'?sub.customer:sub.customer.id;
+    const matches=sub.metadata?.clientId ? sub.metadata.clientId===clientId :
+      getContactMetadataValue(data.hostingCredentials,'stripeSubscriptionId')===sub.id ||
+      getContactMetadataValue(data.hostingCredentials,'stripeCustomerId')===customer;
+    if(!matches || !['active','trialing','past_due','unpaid'].includes(sub.status) ||
+      (sub.payment_settings?.payment_method_types?.length && !sub.payment_settings.payment_method_types.includes('card')))
+      return res.status(409).json({error:'Comprueba la vinculación del cliente y que la suscripción admita tarjeta.'});
+    const session=await stripe.checkout.sessions.create(setupLink(sub,getAppUrl(req)));
+    return res.json({url:session.url});
+  } catch { return res.status(409).json({error:'No se pudo generar el enlace de actualización.'}); }
+});
+
+app.post('/api/stripe/pending-method',requireAdminAuth,async(req,res)=>{
+  try {
+    const {clientId,txId,method,option='once',monthly,expectedSession,amount,currency}=req.body;
+    if(!['cash','transfer','card','stripe'].includes(method)) return res.sendStatus(400);
+    const {data:tx,error}=await supabaseAdmin.from('finance_transactions').select('*').eq('id',txId).single();
+    const d=tx?.description || '';
+    const oldId=readTag(d,'STRIPESESSION') || '';
+    const code=currencyCode(readTag(d,'CURRENCY')||'EUR').toLowerCase();
+    const cents=Math.round(Number(tx?.amount)*100);
+    if(error || !tx || !clientId || readTag(d,'CLIENT')!==clientId || tx.status!=='pending' ||
+       tx.type!=='income' || tx.isRecurring || !Number.isSafeInteger(cents) || cents<=0 || amount!==Number(tx.amount) ||
+       currency?.toLowerCase()!==code || oldId!==expectedSession || readTag(d,'STRIPEINVOICE') ||
+       Number(readTag(d,'STRIPECNT')||1)>1 || (!oldId && (readTag(d,'STRIPEURL') || readTag(d,'PM')==='stripe')))
+      return res.status(409).json({error:'Actualiza la ficha. Solo se admiten cobros individuales pendientes sin factura activa de Stripe.'});
+    const {data:contact,error:contactError}=await supabaseAdmin.from('contacts').select('name,email').eq('id',clientId).single();
+    if(contactError || !contact) return res.sendStatus(404);
+    const stripe=oldId ? (await stripeAccounts().owner('checkout.sessions',oldId)).client : stripeAccounts().primary.client;
+    const old=oldId ? await stripe.checkout.sessions.retrieve(oldId,{expand:['payment_intent']}) : null;
+    if(old) assertReplaceable(old,clientId,txId,cents,code);
+    const {data:links,error:lookupError}=await supabaseAdmin.from('stripe_short_links').select('slug,stripe_checkout_session_id').eq('pending_tx_id',txId);
+    if(lookupError) throw lookupError;
+    const current=links.find(l=>l.stripe_checkout_session_id===oldId);
+    for(const link of links.filter(l=>l!==current)){
+      const other=await getStripe().checkout.sessions.retrieve(link.stripe_checkout_session_id);
+      if(other.status!=='expired') throw Error('Existe otra sesión de pago. Comprueba Stripe.');
+    }
+    const slug=current?.slug || randomBytes(4).toString('hex');
+    const origin=getAppUrl(req);
+    const url=origin+'/p/'+slug;
+    const concept=old?.metadata?.concept || d.split(' [')[0].slice(0,180);
+    const plan=readTag(d,'STRIPEPLAN') || '';
+    let description=writeTag(d.replace(/\s*\[(STRIPEURL|STRIPESESSION|PACC):[^\]]+\]/g,''),'PM',method);
+    if(method!=='stripe') description=description.replace(/\s*\[(STRIPEPLAN|STRIPECNT|STRIPEIDX):[^\]]+\]/g,'');
+    let replacement:Stripe.Checkout.Session | undefined;
+    let linkData=null;
+    if(method==='stripe'){
+      if(old?.status==='open' && (old.metadata?.checkoutOption||'once')===option && option!=='monthly' && current)
+        return res.json({url});
+      const config:Stripe.Checkout.SessionCreateParams={
+        mode:'payment',customer_email:old?.customer_email||contact.email||undefined,
+        client_reference_id:txId,success_url:old?.success_url||origin+'/pago-confirmado?stripe_session_id={CHECKOUT_SESSION_ID}&stripe_status=success&pending_tx_id='+encodeURIComponent(txId),
+        cancel_url:old?.cancel_url||origin,metadata:{...old?.metadata,clientId,pendingTxId:txId,concept,stripePlanId:plan,interval:'once',checkoutOption:'once'},
+        line_items:[{quantity:1,price_data:{currency:code,unit_amount:cents,product_data:{name:concept}}}]
+      };
+      configureCheckout(config,option,monthly);
+      replacement=await stripe.checkout.sessions.create(config);
+      if(!replacement.url) throw Error('Stripe no devolvió enlace.');
+      linkData={slug,url:replacement.url,session:replacement.id,client:clientId,plan,concept,previous:current?oldId:null};
+      description=writeTag(writeTag(description,'STRIPESESSION',replacement.id),'STRIPEURL',encodeURIComponent(url));
+    }
+    // The replacement remains private until the previous session is retired.
+    try {
+      if(old?.status==='open') {
+        // Ignore the expiration webhook even if it beats the database commit.
+        await stripe.checkout.sessions.update(old.id,{metadata:{althera_replaced:'true'}});
+        const expired=await stripe.checkout.sessions.expire(old.id);
+        if(expired.status!=='expired'||expired.payment_status!=='unpaid') throw Error('No se pudo cerrar la sesión.');
+      }
+      const {error:commitError}=await supabaseAdmin.rpc('crm_pending_method',{
+        p_id:txId,p_old:d,p_amount:cents/100,p_new:description,p_method:method,p_link:linkData
+      });
+      if(commitError) throw commitError;
+    } catch {
+      const {data:after,error:readError}=await supabaseAdmin.from('finance_transactions').select('description').eq('id',txId).single();
+      if(readError || after?.description!==description){
+        if(replacement && !readError && readTag(after?.description,'STRIPESESSION')!==replacement.id)
+          await stripe.checkout.sessions.expire(replacement.id);
+        throw Error('No se confirmó el cambio. Revisa el estado del enlace antes de compartirlo.');
+      }
+    }
+    return res.json({url:replacement?url:null});
+  } catch(e:any){return res.status(409).json({error:e.type?'Stripe no permitió cambiar este cobro. Comprueba su estado.':e.message||'Revisa el importe y el estado del pago.'});}
+});
+
 // Administrative pricing and link generation; public offers use server-owned prices.
 app.post(
   "/api/stripe/create-checkout-session",
@@ -1951,10 +2052,14 @@ app.post(
     let effectiveStripePlanId = stripePlanId || "";
     let effectiveInstallmentIndex = installmentIndex || "";
     let effectiveFirstPaymentDate = typeof firstPaymentDate === "string" ? firstPaymentDate.trim() : "";
+    let checkoutOption=req.body.checkoutOption || 'once';
+    let monthly=req.body.monthly;
     let previousSessionToReplace: Stripe.Checkout.Session | null = null;
 
     if (previousSessionId) {
       const previousSession = await stripe.checkout.sessions.retrieve(previousSessionId);
+      checkoutOption=previousSession.metadata?.checkoutOption || 'once';
+      monthly=previousSession.metadata?.monthly;
       effectiveCurrency = currencyCode(previousSession.currency);
       const previousPendingTxId = previousSession.metadata?.pendingTxId || "";
       const previousStripePlanId = previousSession.metadata?.stripePlanId || "";
@@ -2001,7 +2106,7 @@ app.post(
       effectiveBillingType = billingType || "installment";
     }
     const appUrl = getAppUrl(req);
-    const isSubscription = effectiveInterval !== "once" || Boolean(scheduledFirstPaymentAt);
+    const isSubscription = (effectiveInterval !== "once" && checkoutOption!=="monthly") || Boolean(scheduledFirstPaymentAt);
 
     const lineItem: any = {
       price_data: {
@@ -2071,7 +2176,7 @@ app.post(
       };
     }
 
-    // Create a checkout session
+    configureCheckout(sessionConfig,checkoutOption,monthly);
     const session = await stripe.checkout.sessions.create(sessionConfig, previousSessionId ? { idempotencyKey: `renew:${previousSessionId}` } : agendaRequestId ? { idempotencyKey: `agenda:${agendaRequestId}` } : undefined);
     if (!session.url) {
       throw new Error("Stripe no devolvió una URL para la sesión de pago.");
