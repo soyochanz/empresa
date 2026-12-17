@@ -3538,6 +3538,8 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
    total: paidTotal + pendingTotal + recurringTotal
   };
  });
+ const currentForecast = forecastMonths[0];
+ const remainingIncomeAED = currentForecast.pendingTotal + currentForecast.recurringTotal;
  const selectedForecast = forecastMonths.find(month => month.key === forecastMonth) || forecastMonths[0];
  const quickServiceClients = contacts
   .filter(contact => contact.status === 'Client' && !contact.archived)
@@ -3644,7 +3646,7 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
 
   <section className="finance-simple-summary" aria-label="Resumen de este mes">
    <button onClick={() => { setForecastMonth(forecastMonths[0].key); setActiveTab('forecast'); }}><span>Cobrado este mes</span><strong>{summaryAED(forecastMonths[0].paidTotal)}</strong><small>Ingresos confirmados</small></button>
-   <button onClick={() => { setForecastMonth(forecastMonths[0].key); setActiveTab('forecast'); }}><span>Por cobrar este mes</span><strong>{summaryAED((forecastMonths[0].pendingTotal + forecastMonths[0].recurringTotal))}</strong><small>Pendientes + cuotas previstas</small></button>
+   <button onClick={() => { setForecastMonth(forecastMonths[0].key); setActiveTab('forecast'); }}><span>Por cobrar este mes</span><strong>{summaryAED(remainingIncomeAED)}</strong><small>Pendientes + cuotas previstas</small></button>
    <button onClick={() => setActiveTab('forecast')}><span>Previsión del mes</span><strong>{summaryAED(forecastMonths[0].total)}</strong><small>Cobrado + previsto · {forecastCurrency}</small></button>
   </section>
   {syncStatus === 'error' && <p role="alert" className="rounded-xl border border-rose-400/30 p-4 text-sm text-rose-400">No se han podido sincronizar las finanzas. Comprueba la conexión antes de registrar cambios.</p>}
@@ -4201,7 +4203,14 @@ export default function FinanceScreen({ contacts, onNavigate, comercialesList = 
     </div>
    </section>
 
-   <WioTreasuryCard transactions={nonRecurringTransactions} rates={exchangeRates} money={reportMoney} onSave={async tx=>{if(transactions.some(t=>t.id===tx.id))await db.updateFinanceTransaction(tx);else await db.insertFinanceTransaction(tx);setTransactions(await db.getFinanceTransactions());}} />
+   <WioTreasuryCard
+    monthIncome={{
+      label: currentForecast.label.split(' ')[0],
+      pending: remainingIncomeAED,
+      loading: !paymentAgenda.updated && !paymentAgenda.error,
+      partial: Boolean(paymentAgenda.error),
+    }}
+    transactions={nonRecurringTransactions} rates={exchangeRates} onSave={async tx=>{if(transactions.some(t=>t.id===tx.id))await db.updateFinanceTransaction(tx);else await db.insertFinanceTransaction(tx);setTransactions(await db.getFinanceTransactions());}} />
 
    <section className="finance-cash-card relative flex min-w-0 flex-col overflow-hidden rounded-3xl border border-lime-300/15 bg-gradient-to-br from-lime-300/[0.09] via-[#0b1329]/70 to-emerald-400/[0.045] p-5">
     <div className="absolute -right-12 -top-12 h-32 w-32 rounded-full bg-lime-300/10 blur-3xl" />

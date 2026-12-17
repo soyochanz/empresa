@@ -3,6 +3,7 @@ import {WioButton} from './WioReceiptFields';
 import {manualBank,withReceipt} from '../utils/wioReceipt';
 import WioReceiptFields from './WioReceiptFields';
 import {settleWio,type ReceiptDraft} from '../utils/wioReceipt';
+import DevBook from './DevBook';
 import ClientServices from './ClientServices';
 import {canChangeMethod, methodTarget, storedRecurrences} from "../utils/methodTarget";
 import {ScheduleMethod, ClientMethod, CheckoutChoice, initialChoice} from './ClientMethods';
@@ -244,6 +245,7 @@ interface CrmScreenProps {
  events?: CalendarEvent[];
  onAddContact: (contact: ClientContact) => void | Promise<void>;
  onUpdateContact?: (contact: ClientContact) => void | Promise<void>;
+ onSaveDevBook?: (id:string, book:NonNullable<ClientContact['devBook']>) => Promise<void>;
  onDeleteContact?: (id: string) => void | Promise<void>;
  onNavigate: (target: Screen, transition: 'none' | 'push' | 'push_back') => void;
  usersList?: PanelUser[];
@@ -260,6 +262,7 @@ export default function CrmScreen({
  events = [], 
  onAddContact, 
  onUpdateContact, 
+ onSaveDevBook,
  onDeleteContact,
  onNavigate,
  usersList = [],
@@ -271,6 +274,23 @@ export default function CrmScreen({
  collectionAgenda
 }: CrmScreenProps) {
  const [selectedContactId, setSelectedContactId] = useState<string>('');
+ const [confirmLeadId, setConfirmLeadId] = useState('');
+ const [leadDeleteError, setLeadDeleteError] = useState(false);
+ const [deletingLeadId, setDeletingLeadId] = useState('');
+ const deleteLead = async (lead: ClientContact) => {
+  if (!onDeleteContact || deletingLeadId || lead.status !== 'Lead' || confirmLeadId !== lead.id) return;
+  setLeadDeleteError(false);
+  setDeletingLeadId(lead.id);
+  try {
+   await onDeleteContact(lead.id);
+   setConfirmLeadId('');
+   setSelectedContactId(current => current === lead.id ? '' : current);
+  } catch {
+   setLeadDeleteError(true);
+  } finally {
+   setDeletingLeadId('');
+  }
+ };
  const selectedContact = contacts.find(c => c.id === selectedContactId);
  const [showAddModal, setShowAddModal] = useState(false);
  const [searchQuery, setSearchQuery] = useState('');
@@ -2901,6 +2921,23 @@ React.useEffect(() => {
    </div>
 
    <div className="flex-1 min-w-0">
+   {contact.status === 'Lead' && onDeleteContact && (
+    <button
+     type="button"
+     className="crm-delete-lead"
+     title="Eliminar lead"
+     aria-label={`Eliminar lead ${getContactBusinessName(contact)}`}
+     disabled={Boolean(deletingLeadId)}
+     aria-expanded={confirmLeadId === contact.id}
+     onClick={event => {
+      event.stopPropagation();
+      setLeadDeleteError(false);
+      setConfirmLeadId(current => current === contact.id ? '' : contact.id);
+     }}
+    >
+     <Trash2 size={16} aria-hidden="true" />
+    </button>
+   )}
    <div className="flex items-center gap-1.5 flex-wrap">
     <span className={`w-1.5 h-1.5 rounded-full ${dotColor}`} />
     <h4 className="font-black text-[12px] text-white truncate tracking-tight" title={getContactBusinessName(contact)}>{getContactBusinessName(contact)}</h4>
@@ -2911,6 +2948,20 @@ React.useEffect(() => {
    
    <p className="mt-0.5 truncate text-[10px] text-slate-400"><span className="text-slate-300">{contact.name}</span> <span className="font-mono text-[9px] text-slate-500">· {contact.role || 'Contacto'}</span></p>
    <p className="text-[9px] text-slate-505 truncate font-mono mt-1">{contact.email}</p>
+   {contact.status === 'Lead' && onDeleteContact && confirmLeadId === contact.id && (
+    <div className="crm-delete-check" role="group" aria-label="Confirmar borrado"
+     onClick={event => event.stopPropagation()}
+     onKeyDown={event => { if (event.key === 'Escape' && !deletingLeadId) setConfirmLeadId(''); }}>
+     <p>¿Eliminar a {getContactBusinessName(contact)}? Se borrarán permanentemente el lead, su cierre comercial y todos sus datos vinculados.</p>
+     {leadDeleteError && <p role="alert">No se pudo confirmar el borrado. Actualiza la lista antes de volver a intentarlo.</p>}
+     <div>
+      <button type="button" disabled={!!deletingLeadId} onClick={() => setConfirmLeadId('')}>Cancelar</button>
+      <button type="button" disabled={!!deletingLeadId || leadDeleteError} onClick={() => void deleteLead(contact)}>
+       {deletingLeadId === contact.id ? 'Eliminando…' : 'Eliminar'}
+      </button>
+     </div>
+    </div>
+   )}
    <ClientQuickLinks contact={contact} onInvoices={()=>setInvoiceContactId(contact.id)} onContracts={()=>setContractContactId(contact.id)}/>
 
    <div className="flex items-center gap-1.5 mt-2.5 flex-wrap">
@@ -3230,12 +3281,12 @@ React.useEffect(() => {
  const conversionRate = activePortfolio > 0 ? Math.round((activeClients.length / activePortfolio) * 100) : 0;
 
  return (
- <div className="replica-crm flex-1 min-h-[calc(100vh-80px)] xl:h-[calc(100vh-80px)] overflow-y-auto xl:overflow-hidden p-4 sm:p-5 lg:p-6 xl:p-7 flex flex-col xl:flex-row gap-5 xl:gap-6 bg-[radial-gradient(circle_at_15%_0%,rgba(59,130,246,.07),transparent_30%),radial-gradient(circle_at_100%_20%,rgba(16,185,129,.05),transparent_28%)] text-slate-100">
+ <div className="replica-crm flex-none min-h-full p-4 sm:p-5 lg:p-6 xl:p-7 flex flex-col xl:flex-row gap-5 xl:gap-6 bg-[radial-gradient(circle_at_15%_0%,rgba(59,130,246,.07),transparent_30%),radial-gradient(circle_at_100%_20%,rgba(16,185,129,.05),transparent_28%)] text-slate-100">
   
   {contractContactId && <ClientContractsModal contact={contacts.find(c=>c.id===contractContactId)!} contracts={clientContracts.filter(c=>c.selectedContactId===contractContactId)} onClose={()=>setContractContactId(null)} onOpen={(contractId)=>{sessionStorage.setItem('althera-contract-request',JSON.stringify(contractId?{contractId}:{contactId:contractContactId}));setContractContactId(null);onNavigate('contratos','push');}}/>}
   {invoiceContactId && (()=>{const client=contacts.find(c=>c.id===invoiceContactId);return client?<ClientInvoicesModal key={client.id} contact={client} invoices={invoices.filter(inv=>invoiceBelongsToContact(inv,client))} transactions={transactions} onClose={()=>setInvoiceContactId(null)} onSave={onUpdateContact}/>:null;})()}
   {/* Contact List Column */}
-  <section className="replica-crm-list flex-1 flex flex-col gap-4 min-w-0">
+  <section className="replica-crm-list w-full flex flex-col gap-4 min-w-0">
   
   {/* Title and Top Search Bar */}
   <div className="replica-crm-heading flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-end rounded-[26px] border border-white/[0.07] bg-gradient-to-br from-white/[0.055] to-white/[0.018] p-5 shadow-[0_18px_55px_rgba(0,0,0,.18)]">
@@ -3306,9 +3357,9 @@ React.useEffect(() => {
   </div>
 
   {/* Kanban Board Container */}
-  <div className="flex-1 flex flex-col min-h-0">
+  <div className="flex flex-col">
    {crmFilter === 'active' ? (
-   <div className="replica-crm-board grid grid-cols-1 lg:grid-cols-3 gap-4 flex-1 min-h-0 xl:overflow-hidden">
+   <div className="replica-crm-board grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
     {/* Leads Column */}
     <div 
     className={`flex flex-col bg-gradient-to-b from-blue-500/[0.035] to-white/[0.018] backdrop-blur-md rounded-[26px] border border-white/[0.07] p-4 min-h-[320px] xl:min-h-0 transition-all duration-300 shadow-[0_16px_45px_rgba(0,0,0,.16)] ${
@@ -3331,7 +3382,7 @@ React.useEffect(() => {
      </span>
     </div>
     
-    <div className="flex-1 overflow-y-auto pr-1 space-y-3.5 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-slate-800/80">
+    <div className="space-y-3.5">
      {activeLeads.map((contact) => renderContactCard(contact))}
      {activeLeads.length === 0 && renderEmptyPlaceholder('lead')}
     </div>
@@ -3359,12 +3410,12 @@ React.useEffect(() => {
      </span>
     </div>
     
-    <div className="flex-1 overflow-y-auto pr-1 space-y-3.5 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-slate-800/80">
+    <div className="space-y-3.5">
      {activeClients.map((contact) => renderContactCard(contact))}
      {activeClients.length === 0 && renderEmptyPlaceholder('client')}
     </div>
     </div>
-    <div className="flex flex-col rounded-[26px] border border-violet-400/20 bg-violet-400/[0.035] p-4 min-h-[320px] xl:min-h-0"><div className="flex justify-between mb-4 pb-2 border-b border-white/10"><h3 className="font-semibold text-xs text-violet-400">CLIENTES DERIVADOS</h3><span>{referredClients.length}</span></div><p className="text-xs text-slate-400 mb-4">Colaboraciones con empresas asociadas. Fuera de los totales generales.</p><div className="flex-1 overflow-y-auto space-y-3">{referredClients.map(renderContactCard)}</div></div>
+    <div className="flex flex-col rounded-[26px] border border-violet-400/20 bg-violet-400/[0.035] p-4 min-h-[320px] xl:min-h-0"><div className="flex justify-between mb-4 pb-2 border-b border-white/10"><h3 className="font-semibold text-xs text-violet-400">CLIENTES DERIVADOS</h3><span>{referredClients.length}</span></div><p className="text-xs text-slate-400 mb-4">Colaboraciones con empresas asociadas. Fuera de los totales generales.</p><div className="space-y-3">{referredClients.map(renderContactCard)}</div></div>
    </div>
    ) : (
    /* Archived Column (Full width when on Archived tab) */
@@ -3389,7 +3440,7 @@ React.useEffect(() => {
     </span>
     </div>
     
-    <div className="flex-1 overflow-y-auto pr-1 space-y-3.5 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-slate-800/80">
+    <div className="space-y-3.5">
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
      {archivedContacts.map((contact) => renderContactCard(contact))}
     </div>
@@ -3696,6 +3747,10 @@ React.useEffect(() => {
      })()}
     </div>
     </div>
+
+    {selectedContact.status === 'Client' && (
+     <div key={selectedContact.id} className="shrink-0"><DevBook client={selectedContact} onSave={onSaveDevBook}/></div>
+    )}
 
     {/* Stripe Recurring Payments Auto-billing Engine */}
     <div className="admin-client-stripe-card w-full space-y-3 rounded-[22px] border border-[#635bff]/20 bg-[radial-gradient(circle_at_top_right,rgba(99,91,255,0.10),transparent_38%),linear-gradient(180deg,#070810_0%,#030407_100%)] p-3.5 text-left shadow-[0_18px_55px_rgba(0,0,0,0.28)]">

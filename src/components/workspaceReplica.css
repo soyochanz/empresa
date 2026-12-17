@@ -125,7 +125,7 @@
 #root .workspace-replica .replica-crm-kpis p {font-size:28px;font-weight:650;}
 #root .workspace-replica.admin-theme-light .replica-crm-board>div {background:#f5f3f8!important;border:1px solid #e9e5ef!important;box-shadow:none!important;border-radius:16px!important;}
 #root .workspace-replica .admin-workspace>div[class*="100vh"] {height:100%!important;min-height:0!important;}
-@media(max-width:1279px){#root .workspace-replica .replica-crm-list{min-height:fit-content;}#root .workspace-replica .replica-crm-board>div{max-height:520px;min-height:300px;}}
+@media(max-width:1279px){#root .workspace-replica .replica-crm-list{min-height:fit-content;}#root .workspace-replica .replica-crm-board>div{min-height:300px;}}
 #root .workspace-replica.admin-theme-light #finance-module-root[data-workspace="simple"] {--fw-surface:#fff;--fw-line:#e9e5ef;--fw-text:#29252f;--fw-muted:#78717f;--fw-accent:#7651b7;background:#fafafa;}
 #root .workspace-replica.admin-theme-light #finance-module-root .finance-tabs-shell {background:#fafafa;}
 #root .workspace-replica.admin-theme-light .finance-simple-summary {gap:0;background:transparent!important;}
@@ -178,4 +178,42 @@ body.althera-workspace.admin-theme-light .admin-client-dialog :is(input,select,t
 #root .workspace-replica .admin-workspace {overflow-y:auto;overflow-x:hidden;}
 #root .workspace-replica .admin-workspace>div {flex-shrink:0;}
 #root .workspace-replica .replica-crm-board {min-height:360px;}
-#root .workspace-replica .replica-crm-board>div {max-height:520px;min-height:360px;}
+#root .workspace-replica .replica-crm-board>div {min-width:0;min-height:360px;}
+
+.replica-crm .crm-delete-lead {
+  float: right;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-left: 8px;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  color: #ff9cac;
+  background: #fb718515;
+  cursor: pointer;
+}
+#root .workspace-replica.admin-theme-light .replica-crm button.crm-delete-lead {
+  color: #ac2041;
+  background: #fff1f4;
+  border-color: #f6c2ce;
+}
+.replica-crm .crm-delete-lead:is(:hover,:focus-visible) {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+.replica-crm .crm-delete-lead:disabled { opacity: .55; cursor: wait; }
+.crm-delete-check {
+  clear: both;
+  margin-top: 10px;
+  border: 1px solid #fb718566;
+  border-radius: 12px;
+  background: #fb718510;
+  padding: 10px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.crm-delete-check > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.crm-delete-check button { flex: 1; border-radius: 9px; padding: 9px; font-weight: 700; cursor: pointer; }
+#root .workspace-replica .crm-delete-check button:last-child { color: white; background: #b41c3b; }
+.crm-delete-check button:disabled { opacity: .6; cursor: wait; }

@@ -1,0 +1,59 @@
+.dev-book {
+ --db-bg:#141b30; --db-raised:#202942; --db-line:#374260; --db-text:#f5f6ff; --db-muted:#b8c1d9;
+ --db-purple:#bfafff; --db-green:#6ce1ba; --db-blue:#85c8ff; --db-gold:#ffce77; --db-rose:#ffa1b8;
+ background:var(--db-bg);color:var(--db-text);border:1px solid var(--db-line);
+ border-radius:20px;padding:18px;container-type:inline-size;font-size:13px;
+ display:grid;gap:12px;grid-template-columns:minmax(0,1fr);flex:none;text-align:left;overflow-wrap:anywhere;
+}
+.admin-theme-light .dev-book {
+ --db-bg:#fff; --db-raised:#f7f6fc; --db-line:#e5e1ef; --db-text:#282539; --db-muted:#615c74;
+ --db-purple:#6540ad; --db-green:#087657; --db-blue:#1d61ac; --db-gold:#8c5400; --db-rose:#ae2446;
+}
+.dev-book :is(header,.db-date,.db-progress,.db-actions,.db-tools,.db-site,.db-item) {
+ display:flex;align-items:center;flex-wrap:wrap;gap:8px;
+}
+.dev-book header {color:var(--db-purple)}
+.dev-book h4 {font-weight:800;font-size:18px;flex:1}
+.db-stage {padding:5px 10px;border-radius:20px;background:color-mix(in srgb,currentColor 10%,transparent);font-size:12px;font-weight:700}
+.db-stage:is([data-stage=deployed],[data-stage=completed]) {color:var(--db-green)}
+.db-stage[data-stage=blocked],.dev-book [role=alert] {color:var(--db-rose)}
+.db-site {color:var(--db-muted);font-size:12px}
+.db-site b {color:var(--db-text)}
+.db-site span {padding:3px 7px;border-radius:7px;background:var(--db-raised)}
+.dev-book button {
+ display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:32px;min-height:32px;
+ background:var(--db-raised);border:1px solid var(--db-line);border-radius:10px;
+ color:var(--db-text);font-size:12px;font-weight:650;cursor:pointer;
+}
+.dev-book button:disabled {opacity:.4;cursor:default}
+.dev-book button:not(:disabled):hover,.dev-book button:focus-visible,.db-date label:focus-within {outline:2px solid var(--db-purple);outline-offset:1px}
+.dev-book .db-actions button,.db-date button:last-child {padding:7px 12px}
+.dev-book button.db-primary {background:#7041bd!important;color:white!important;border-color:transparent}
+.db-date {padding-top:12px;border-top:1px solid var(--db-line)}
+.db-date label {position:relative;font-weight:700;flex:1;text-align:center}
+.dev-book .db-date input {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.db-date input::-webkit-calendar-picker-indicator {position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.db-progress,.db-empty {font-size:12px;color:var(--db-muted)}
+.db-progress progress {flex:1;min-width:50px;height:9px;accent-color:#8253d5}
+.db-item {--ink:var(--db-purple);border:1px solid var(--db-line);border-left:4px solid var(--ink);background:color-mix(in srgb,var(--ink) 5%,var(--db-bg));padding:11px;border-radius:12px}
+.db-item[data-tone=Verde]{--ink:var(--db-green)}
+.db-item[data-tone=Azul]{--ink:var(--db-blue)}
+.db-item[data-tone=Ámbar]{--ink:var(--db-gold)}
+.db-item[data-tone=Rosa]{--ink:var(--db-rose)}
+.dev-book .db-item input[type=checkbox]{width:19px;height:19px;accent-color:var(--ink);cursor:pointer}
+.db-content {flex:1;min-width:0}
+.db-content small {color:var(--ink);font-weight:700;font-size:12px}
+.db-copy {white-space:pre-wrap;line-height:1.55}
+.dev-book .db-tools {gap:4px}
+.db-tools button:last-child,.db-confirm button:last-child {color:var(--db-rose)}
+.db-confirm {width:100%}
+.db-editor {background:var(--db-raised);border-radius:14px;padding:12px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.db-editor label {display:grid;gap:5px;min-width:0;font-size:12px;font-weight:650}
+.dev-book .db-editor :is(input,textarea,select) {width:100%;min-width:0;padding:9px;border-radius:9px;border:1px solid var(--db-line)!important;color:var(--db-text)!important;background:var(--db-bg)!important;font-size:14px}
+.db-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));gap:8px}
+@container (max-width:460px) {
+ .dev-book .db-tools {width:100%;justify-content:flex-end}
+ .dev-book button {min-height:36px;min-width:36px}
+ .db-date label {flex-basis:100%;order:-1}
+ .db-date {justify-content:center}
+}

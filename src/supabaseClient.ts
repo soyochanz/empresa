@@ -985,6 +985,7 @@ const dbImplementation = {
  let devDeadline: string | undefined = undefined;
  let devCompletedAt: string | undefined = undefined;
  let devTechStack: string[] | undefined = undefined;
+ let devBook: ClientContact['devBook'];
  let devChecklist: string | undefined = undefined;
  let devNotes: string | undefined = undefined;
  let devWebsiteConfig: string | undefined = undefined;
@@ -1083,6 +1084,7 @@ const dbImplementation = {
    if (key === 'closingNotes') closingNotes = decodeURIComponent(val) || undefined;
    if (key === 'closingSocials') closingSocials = decodeURIComponent(val) || undefined;
    if (key === 'googleMapsUrl') googleMapsUrl = decodeURIComponent(val) || undefined;
+   if (key === 'devBook') devBook = JSON.parse(decodeURIComponent(val));
    if (key === 'devChecklist') devChecklist = decodeURIComponent(val) || undefined;
    if (key === 'devNotes') devNotes = decodeURIComponent(val) || undefined;
    if (key === 'devWebsiteConfig') devWebsiteConfig = decodeURIComponent(val) || undefined;
@@ -1161,6 +1163,7 @@ const dbImplementation = {
   devDeadline,
   devCompletedAt,
   devTechStack,
+  devBook,
   devChecklist,
   devNotes,
   devWebsiteConfig,
@@ -1221,6 +1224,7 @@ const dbImplementation = {
   contact.devDeadline ||
   contact.devCompletedAt ||
   contact.devTechStack ||
+  contact.devBook ||
   contact.devChecklist ||
   contact.devNotes ||
   contact.devWebsiteConfig ||
@@ -1280,6 +1284,7 @@ referralAgreements: ${encodeURIComponent(JSON.stringify(contact.referralAgreemen
   if (contact.devDeadline) metadataStr += `\ndevDeadline: ${contact.devDeadline}`;
   if (contact.devCompletedAt) metadataStr += `\ndevCompletedAt: ${contact.devCompletedAt}`;
   if (contact.devTechStack) metadataStr += `\ndevTechStack: ${contact.devTechStack.join(',')}`;
+  if (contact.devBook) metadataStr += `\ndevBook: ${encodeURIComponent(JSON.stringify(contact.devBook))}`;
   if (contact.devChecklist) metadataStr += `\ndevChecklist: ${encodeURIComponent(contact.devChecklist)}`;
   if (contact.devNotes) metadataStr += `\ndevNotes: ${encodeURIComponent(contact.devNotes)}`;
   if (contact.devWebsiteConfig) metadataStr += `\ndevWebsiteConfig: ${encodeURIComponent(contact.devWebsiteConfig)}`;

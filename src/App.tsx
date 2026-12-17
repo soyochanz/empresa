@@ -1980,6 +1980,12 @@ export default function App() {
    events={adminVisibleEvents}
    onAddContact={handleAddContact}
    onUpdateContact={handleUpdateContact}
+   onSaveDevBook={async (id, devBook) => {
+    const client = contacts.find(c => c.id === id && c.status === 'Client');
+    if (!client) throw new Error('Cliente no disponible');
+    const saved = await db.updateContact({ ...client, devBook }, currentUser?.id);
+    setContacts(prev => prev.map(c => c.id === id ? saved : c));
+   }}
    onDeleteContact={handleDeleteContact}
    onNavigate={navigateTo}
    usersList={usersList}

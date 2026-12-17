@@ -107,6 +107,7 @@ export interface ClientContact {
  devDeadline?: string;
  devCompletedAt?: string;
  devTechStack?: string[];
+ devBook?: import('./utils/devBook').Book;
  devChecklist?: string; // stringified JSON tasks: { id: string; text: string; done: boolean }[]
  devNotes?: string;
  devWebsiteConfig?: string; // stringified JSON demo website config
